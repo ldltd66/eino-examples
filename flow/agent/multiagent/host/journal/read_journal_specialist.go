@@ -29,6 +29,13 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+// readJournal 打开指定日期的日记文件并返回文件读取器。
+// 参数:
+//   - dateStr: 日期字符串，格式为 2006-01-02
+//
+// 返回值:
+//   - io.ReadCloser: 日记文件的读取器（调用方负责关闭）
+//   - error: 文件不存在或打开失败时返回错误
 func readJournal(dateStr string) (io.ReadCloser, error) {
 	// get today's journal file path
 	filePath, err := getJournalFilePath(dateStr)
@@ -46,6 +53,15 @@ func readJournal(dateStr string) (io.ReadCloser, error) {
 	return file, nil
 }
 
+// newReadJournalSpecialist 创建"读日记"专家。
+// 该专家以流式（Streamable）方式返回当天日记文件的逐行内容，
+// 以便主机（Host）或其他专家直接查看日记内容。
+// 参数:
+//   - ctx: 上下文
+//
+// 返回值:
+//   - *host.Specialist: "读日记"专家
+//   - error: 恒为 nil（若读取出错会在流内以错误消息返回）
 func newReadJournalSpecialist(ctx context.Context) (*host.Specialist, error) {
 	// create a new read journal specialist
 	return &host.Specialist{

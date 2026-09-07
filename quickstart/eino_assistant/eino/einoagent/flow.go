@@ -23,9 +23,11 @@ import (
 	"github.com/cloudwego/eino/flow/agent/react"
 )
 
-// newLambda1 component initialization function of node 'ReactAgent' in graph 'EinoAgent'
+// newLambda1 是图 'EinoAgent' 中 'ReactAgent' 节点的组件初始化函数。
+// 构建一个 ReAct 智能体：绑定聊天模型和全部工具，支持最多 25 步推理迭代；
+// 通过 AnyLambda 同时暴露 Generate 与 Stream 两种执行方式。
 func newLambda1(ctx context.Context) (lba *compose.Lambda, err error) {
-	// TODO Modify component configuration here.
+	// TODO 在此修改组件配置。
 	config := &react.AgentConfig{
 		MaxStep:            25,
 		ToolReturnDirectly: map[string]struct{}{},

@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+// 本文件包含 msgops 包的单元测试。
+// 覆盖消息类型枚举、会话消息规范化、助手消息构造和流式块合并等核心功能。
 package msgops
 
 import (

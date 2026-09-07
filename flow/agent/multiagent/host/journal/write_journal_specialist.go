@@ -31,6 +31,12 @@ import (
 
 // create a specialist who can append text to the right local journal file
 
+// appendJournal 将一段文本追加写入当天（dateStr 对应日期）的日记文件末尾。
+// 若日记文件不存在则自动创建。
+// 参数:
+//   - text: 要追加的日记内容
+//
+// 返回值: error 打开或写入文件失败时返回错误
 func appendJournal(text string) error {
 	// open or create the journal file for today
 	// get today's date
@@ -42,6 +48,7 @@ func appendJournal(text string) error {
 		return err
 	}
 
+	// 以追加+创建+只写模式打开文件
 	file, err := os.OpenFile(filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
@@ -49,6 +56,7 @@ func appendJournal(text string) error {
 	defer file.Close()
 
 	// append text to file
+	// 追加一行日记文本
 	_, err = file.WriteString(text + "\n")
 	if err != nil {
 		return err
@@ -57,6 +65,14 @@ func appendJournal(text string) error {
 	return nil
 }
 
+// getJournalFilePath 为指定日期生成日记文件的路径，若文件不存在则先创建（空文件）。
+// 文件名格式: journal_YYYY-MM-DD.txt
+// 参数:
+//   - dateStr: 日期字符串，格式为 2006-01-02
+//
+// 返回值:
+//   - string: 日记文件的路径
+//   - error: 创建文件失败时返回错误
 func getJournalFilePath(dateStr string) (string, error) {
 	// generate the unique file path for today's journal file
 	filePath := fmt.Sprintf("journal_%s.txt", dateStr)
@@ -75,6 +91,22 @@ func getJournalFilePath(dateStr string) (string, error) {
 	return filePath, nil
 }
 
+// newWriteJournalSpecialist 创建"写日记"专家。
+//
+// 该专家的处理链（chain）：
+//  1. 插入系统提示词，要求模型把用户输入"去掉写日记意图、保留正文"降重写为日记文本
+//     （例如输入 "write: I got up at 7:00 in the morning."，输出 "I got up at 7:00 in the morning."）
+//  2. 调用聊天模型完成改写
+//  3. 将改写后的文本追加到当天日记文件，并返回写入成功的提示消息
+//
+// 参数:
+//   - ctx: 上下文
+//   - baseURL: 模型 Base URL
+//   - model: 模型名称
+//
+// 返回值:
+//   - *host.Specialist: "写日记"专家
+//   - error: 模型创建或链编译失败时返回错误
 func newWriteJournalSpecialist(ctx context.Context, baseURL, model string) (*host.Specialist, error) {
 	chatModel, err := ollama.NewChatModel(ctx, &ollama.ChatModelConfig{
 		BaseURL: baseURL,

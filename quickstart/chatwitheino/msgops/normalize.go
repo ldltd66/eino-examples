@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// 本文件提供消息规范化函数，确保消息在会话存储和模型输入之间的一致性。
+// 主要处理 AgenticMessage 中模型提供方附加的元数据（如 Ark/OpenAI 的 item ID），
+// 在持久化时保留这些 ID，在输入模型时清理流式元数据。
 package msgops
 
 import (
@@ -29,11 +32,9 @@ const (
 	itemStatusCompleted = "completed"
 )
 
-// NormalizeForSession returns a provider-safe message for chatwitheino's JSONL
-// session store. Agentic model implementations attach Responses API item IDs to
-// content blocks, and those IDs are required when replaying provider-native
-// output items such as assistant messages, reasoning blocks, and tool calls.
-// The examples persist those IDs while dropping streaming-only metadata.
+// NormalizeForSession 对 AgenticMessage 进行规范化处理，使其适合 JSONL 会话存储。
+// 保留模型提供方的 item ID（用于后续重放），清除流式元数据（StreamingMeta），并为内容块添加 completed 状态。
+// 对于传统 Message 类型则原样返回。
 func NormalizeForSession[M adk.MessageType](msg M) M {
 	if KindOf[M]() != KindAgentic {
 		return msg
@@ -45,10 +46,8 @@ func NormalizeForSession[M adk.MessageType](msg M) M {
 	return any(normalizeAgenticMessage(agenticMsg)).(M)
 }
 
-// NormalizeMessagesForModelInput prepares stored messages before passing them
-// back to Runner/ChatModel. Today this matches NormalizeForSession; keeping the
-// boundary explicit makes provider-specific input rules easy to evolve without
-// changing the session file format.
+// NormalizeMessagesForModelInput 在将存储的消息传递给 Runner/ChatModel 之前进行规范化。
+// 当前与 NormalizeForSession 逻辑相同，保持边界分离便于后续适配模型输入规则变更。
 func NormalizeMessagesForModelInput[M adk.MessageType](messages []M) []M {
 	out := make([]M, 0, len(messages))
 	for _, msg := range messages {

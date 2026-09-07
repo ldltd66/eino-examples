@@ -32,6 +32,7 @@ import (
 	redispkg "github.com/cloudwego/eino-examples/quickstart/eino_assistant/pkg/redis"
 )
 
+// init 在导入时初始化 Redis 向量索引，失败则直接终止程序。
 func init() {
 	err := redispkg.Init()
 	if err != nil {
@@ -39,9 +40,11 @@ func init() {
 	}
 }
 
-// newIndexer component initialization function of node 'RedisIndexer' in graph 'KnowledgeIndexing'
+// newIndexer 是图 'KnowledgeIndexing' 中 'RedisIndexer' 节点的组件初始化函数。
+// 把切分好的文档块写入 Redis：内容字段同时作为向量字段参与索引，
+// 元数据以 JSON 序列化后存储；DocumentToHashes 负责定义文档到哈希的映射。
 func newIndexer(ctx context.Context) (idr indexer.Indexer, err error) {
-	// TODO Modify component configuration here.
+	// TODO 在此修改组件配置。
 	redisAddr := os.Getenv("REDIS_ADDR")
 	redisClient := redisCli.NewClient(&redisCli.Options{
 		Addr:     redisAddr,

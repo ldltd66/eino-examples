@@ -14,8 +14,12 @@
  * limitations under the License.
  */
 
-// This example shows how to configure the jsonfix middleware on a ToolsNode
-// to repair invalid JSON arguments before invoking a local tool.
+// 本示例演示了如何在 ToolsNode 上配置 jsonfix 中间件，
+// 用于在调用本地工具前修复 LLM 产生的无效 JSON 参数。
+//
+// 场景：LLM 生成了包含 LLM 标记和格式异常的 JSON 参数，
+// jsonfix 中间件会在执行前自动修复这些格式问题。
+//
 // Run: go run ./components/tool/middlewares/jsonfix/example
 package main
 
@@ -31,10 +35,12 @@ import (
 	jsonfix "github.com/cloudwego/eino-examples/components/tool/middlewares/jsonfix"
 )
 
+// greetReq 是 greeter 工具的请求参数结构体。
 type greetReq struct {
 	Name string `json:"name"`
 }
 
+// greetResp 是 greeter 工具的响应结构体。
 type greetResp struct {
 	Greeting string `json:"greeting"`
 }
@@ -42,18 +48,21 @@ type greetResp struct {
 func main() {
 	ctx := context.Background()
 
-	// Define a simple local tool with JSON input/output using InferTool.
+	// 创建一个简单的本地工具 greeter
+	// 使用 InferTool 自动推导参数和返回值类型
 	greeter, _ := utils.InferTool("greeter", "greet by name", func(ctx context.Context, in *greetReq) (*greetResp, error) {
 		return &greetResp{Greeting: "Hello, " + in.Name}, nil
 	})
 
-	// Create ToolsNode and register the jsonfix middleware.
+	// 创建 ToolNode 并注册 jsonfix 中间件
+	// 中间件会在工具执行前自动修复 JSON 参数
 	tn, _ := compose.NewToolNode(ctx, &compose.ToolsNodeConfig{
 		Tools:               []tool.BaseTool{greeter},
 		ToolCallMiddlewares: []compose.ToolMiddleware{jsonfix.Middleware()},
 	})
 
-	// Craft an Assistant message with an invalid JSON argument to simulate LLM output.
+	// 构造包含无效 JSON 参数的助手消息，模拟 LLM 的输出
+	// 参数包含 LLM 标记 <|FunctionCallBegin|> 和未转义的引号
 	msg := schema.AssistantMessage("", nil)
 	msg.ToolCalls = []schema.ToolCall{{
 		ID: "1",
@@ -63,7 +72,7 @@ func main() {
 		},
 	}}
 
-	// ToolsNode invokes the tool. Middleware repairs the argument first.
+	// 调用 ToolNode，中间件会先修复 JSON 参数再执行工具
 	outs, err := tn.Invoke(ctx, msg)
 	if err != nil {
 		fmt.Println("error:", err)

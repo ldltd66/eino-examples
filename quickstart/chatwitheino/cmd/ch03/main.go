@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// ch03 是 Eino ADK 入门示例：会话持久化。
+// 在 ch02 多轮对话的基础上，增加了基于 JSONL 文件的会话持久化存储。
+// 会话可通过 --session 参数恢复，支持跨进程的对话历史保留。
 package main
 
 import (

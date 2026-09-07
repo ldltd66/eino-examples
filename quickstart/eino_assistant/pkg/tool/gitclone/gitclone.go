@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// 本包实现"Git 仓库克隆/拉取"工具，作为 Agent 可调用的一个 BaseTool。
+// 支持两种动作：clone（克隆仓库到本地）、pull（拉取已有仓库的最新代码）。
+// 仓库默认克隆到 ./data/repos 目录下。
 package gitclone
 
 import (
@@ -28,14 +31,17 @@ import (
 	"github.com/cloudwego/eino/components/tool/utils"
 )
 
+// GitCloneFileImpl 是仓库克隆工具的实现体，持有配置。
 type GitCloneFileImpl struct {
 	config *GitCloneFileConfig
 }
 
+// GitCloneFileConfig 配置工具；BaseDir 是仓库保存的根目录。
 type GitCloneFileConfig struct {
 	BaseDir string
 }
 
+// defaultGitCloneFileConfig 返回默认配置，仓库保存到 ./data/repos。
 func defaultGitCloneFileConfig(ctx context.Context) (*GitCloneFileConfig, error) {
 	config := &GitCloneFileConfig{
 		BaseDir: "./data/repos",
@@ -43,6 +49,7 @@ func defaultGitCloneFileConfig(ctx context.Context) (*GitCloneFileConfig, error)
 	return config, nil
 }
 
+// NewGitCloneFile 创建仓库克隆 BaseTool，config 为空时使用默认配置。
 func NewGitCloneFile(ctx context.Context, config *GitCloneFileConfig) (tn tool.BaseTool, err error) {
 	if config == nil {
 		config, err = defaultGitCloneFileConfig(ctx)
@@ -61,10 +68,13 @@ func NewGitCloneFile(ctx context.Context, config *GitCloneFileConfig) (tn tool.B
 	return tn, nil
 }
 
+// ToEinoTool 通过结构推断（InferTool）把 Invoke 方法包装为标准的 BaseTool。
 func (g *GitCloneFileImpl) ToEinoTool() (tool.BaseTool, error) {
 	return utils.InferTool("gitclone", "git clone or pull a repository", g.Invoke)
 }
 
+// Invoke 校验 URL 合法后执行 clone 或 pull：
+// clone 目标不存在时执行 git clone；pull 目标必须已存在，执行 git pull。
 func (g *GitCloneFileImpl) Invoke(ctx context.Context, req *GitCloneRequest) (res *GitCloneResponse, err error) {
 	res = &GitCloneResponse{}
 
@@ -122,7 +132,9 @@ func (g *GitCloneFileImpl) Invoke(ctx context.Context, req *GitCloneRequest) (re
 	return res, nil
 }
 
-// 辅助函数：验证 Git URL 格式
+// isValidGitURL 验证 Git URL 格式并返回标准化的克隆地址。
+// 支持 SSH 格式（git@domain:group/repo）与 HTTP(S) 格式，
+// 裸写域名/路径时自动补齐 https:// 前缀，统一补充 .git 后缀。
 func isValidGitURL(url string) (bool, string) {
 	cleanURL := strings.TrimSuffix(url, ".git")
 
@@ -151,6 +163,7 @@ func isValidGitURL(url string) (bool, string) {
 	return true, standardURL
 }
 
+// withGit 保证 URL 以 .git 结尾（用于标准化克隆地址）。
 func withGit(url string) string {
 	if !strings.HasSuffix(url, ".git") {
 		url += ".git"
@@ -158,7 +171,7 @@ func withGit(url string) string {
 	return url
 }
 
-// 辅助函数：从 URL 提取 group 和 repo
+// extractRepoDir 从 URL 中拆出组织/分组名与仓库名，用于构造本地目录结构。
 func extractRepoDir(url string) (string, string) {
 	parts := strings.Split(url, "/")
 	repoDir := parts[len(parts)-2]
@@ -166,6 +179,7 @@ func extractRepoDir(url string) (string, string) {
 	return repoDir, repoName
 }
 
+// GitCloneAction 表示仓库操作动作类型。
 type GitCloneAction string
 
 const (
@@ -173,11 +187,13 @@ const (
 	GitCloneActionPull  GitCloneAction = "pull"
 )
 
+// GitCloneRequest 是工具的请求结构。
 type GitCloneRequest struct {
 	Url    string         `json:"url" jsonschema_description:"The URL of the repository to clone"`
 	Action GitCloneAction `json:"action" jsonschema_description:"The action to perform, 'clone' or 'pull'"`
 }
 
+// GitCloneResponse 是工具的响应结构。
 type GitCloneResponse struct {
 	Message string `json:"message"`
 	Error   string `json:"error"`

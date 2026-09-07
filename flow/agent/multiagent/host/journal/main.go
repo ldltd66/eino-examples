@@ -14,6 +14,15 @@
  * limitations under the License.
  */
 
+// Package main 演示 eino 多智能体框架中的 Host-Specialists（主持人-专家）模式，
+// 实现一个"个人日记"助手：宿主（Host）负责路由用户请求，三个专家（Specialist）分工协作：
+//
+//   - write_journal（写日记）：将用户的输入改写为一句日记文本，追加到当天日记文件
+//   - view_journal_content（读日记）：流式返回当天日记文件的内容
+//   - answer_with_journal（基于日记回答）：加载当天日记，让模型基于日记内容回答用户问题
+//
+// 运行方式：在命令行循环读写日记，输入 "exit" 退出。
+// 本目录还演示了如何导出多智能体图为 Mermaid 拓扑图（非关键路径）。
 package main
 
 import (
@@ -128,8 +137,15 @@ func main() {
 	}
 }
 
+// logCallback 实现 Host 的切换回调，每当 Host 将任务"转交"给某个专家时打印切换信息。
 type logCallback struct{}
 
+// OnHandOff 在每次任务交接时被调用，打印目标专家名称与交接参数。
+// 参数:
+//   - ctx: 上下文
+//   - info: 交接信息（目标 Agent 名称、交接参数）
+//
+// 返回值: 原样返回的上下文
 func (l *logCallback) OnHandOff(ctx context.Context, info *host.HandOffInfo) context.Context {
 	println("\nHandOff to", info.ToAgentName, "with argument", info.Argument)
 	return ctx

@@ -23,6 +23,17 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+// BuildEinoAgent 构建并编译 EinoAgent 图，返回可运行对象。
+//
+// 图结构如下：
+//
+//	START ─┬─ InputToQuery ──> RedisRetriever ─┐
+//	       │                                   ├─> ChatTemplate ──> ReactAgent ──> END
+//	       └─ InputToHistory ──────────────────┘
+//
+// 即：查询词拆分出来做向量检索得到相关文档，当前问题、历史对话与时间
+// 一起填充聊天模板，最后交给带工具能力的 ReAct 智能体生成回答。
+// 使用 AllPredecessor 触发模式，ChatTemplate 需等待两个上游都完成才执行。
 func BuildEinoAgent(ctx context.Context) (r compose.Runnable[*UserMessage, *schema.Message], err error) {
 	const (
 		InputToQuery   = "InputToQuery"

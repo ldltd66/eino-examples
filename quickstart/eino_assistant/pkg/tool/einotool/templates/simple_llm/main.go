@@ -31,6 +31,12 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+// simple_llm 是最简洁的"提示词模板 + 大模型"链路示例模板。
+// 它通过 Chain 依次执行 ChatTemplate（按角色设定渲染系统提示词）
+// 与 ChatModel（调用豆包大模型），以流式方式返回回答。
+// 用法：
+//
+//	go run main.go -model=ep-xxxx -apikey=xxx -role=code_expert 'do you know cloudwego?'
 // usage:
 // go run main.go -model=ep-xxxx -apikey=xxx -role=code_expert 'do you know cloudwego?'
 
@@ -88,6 +94,7 @@ func main() {
 	fmt.Printf("\n\n=== FINISH ===\n")
 }
 
+// NewSimpleLLM 构建"模板 -> 模型"两条链节组成的 Chain。
 func NewSimpleLLM(ctx context.Context) (*compose.Chain[map[string]any, *schema.Message], error) {
 	chain := compose.NewChain[map[string]any, *schema.Message]()
 
@@ -107,6 +114,7 @@ func NewSimpleLLM(ctx context.Context) (*compose.Chain[map[string]any, *schema.M
 	return chain, nil
 }
 
+// PrepareTemplate 构造"角色限定"聊天模板：只允许回答与角色相关的问题。
 func PrepareTemplate(ctx context.Context) (prompt.ChatTemplate, error) {
 	promptTemplate := `You are acting as a {role}.
 You can only answer questions related to {role}, politely decline questions outside of this scope.
@@ -117,6 +125,7 @@ base info: time: {date}.`
 	return template, nil
 }
 
+// PrepareModel 创建 ARK 豆包大模型实例（也可换成 OpenAI 等其他模型实现）。
 func PrepareModel(ctx context.Context, modelName, apiKey string) (model.ChatModel, error) {
 	// 使用 ark 豆包大模型, or openai: openai.NewChatModel at github.com/cloudwego/eino-ext/components/model/openai
 	model, err := ark.NewChatModel(ctx, &ark.ChatModelConfig{

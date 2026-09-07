@@ -14,6 +14,10 @@
  * limitations under the License.
  */
 
+// 本文件实现 Agent 的 HTTP API 服务层：
+//   - 注册 /agent 路由组：聊天（SSE 流式）、日志（SSE）、历史查询与删除
+//   - 托管内嵌的 Web 前端静态资源（index.html 及静态文件）
+//   - HandleChat 通过 Server-Sent Events 把 Agent 输出实时推送给浏览器
 package agent
 
 import (
@@ -39,11 +43,14 @@ import (
 //go:embed web
 var webContent embed.FS
 
+// ChatRequest 定义聊天请求的 JSON 结构。
 type ChatRequest struct {
 	ID      string `json:"id"`
 	Message string `json:"message"`
 }
 
+// BindRoutes 注册 /agent 组的路由并初始化回调：
+// 聊天、日志两个接口走 SSE；历史支持查询和删除；根路径与静态文件从内嵌资源提供。
 func BindRoutes(r *route.RouterGroup) error {
 	if err := Init(); err != nil {
 		return err
@@ -85,6 +92,8 @@ func BindRoutes(r *route.RouterGroup) error {
 	return nil
 }
 
+// HandleChat 处理聊天请求：调用 RunAgent 获得流式结果，
+// 逐条消息通过 SSE 推送给浏览器，直到流结束或上下文取消。
 func HandleChat(ctx context.Context, c *app.RequestContext) {
 	id := c.Query("id")
 	message := c.Query("message")
@@ -144,8 +153,10 @@ outer:
 	}
 }
 
+// HandleHistory 处理历史记录接口：
+// 未传 id 时返回全部会话 ID 列表；传 id 时返回该会话的完整历史消息。
 func HandleHistory(ctx context.Context, c *app.RequestContext) {
-	// query: id => get history, none => list all
+	// query：传 id 获取该会话历史，不传则列出全部会话
 	id := c.Query("id")
 
 	if id == "" {
@@ -170,6 +181,7 @@ func HandleHistory(ctx context.Context, c *app.RequestContext) {
 	})
 }
 
+// HandleDeleteHistory 删除指定会话的历史记录。
 func HandleDeleteHistory(ctx context.Context, c *app.RequestContext) {
 	id := c.Query("id")
 	if id == "" {
@@ -185,6 +197,8 @@ func HandleDeleteHistory(ctx context.Context, c *app.RequestContext) {
 	})
 }
 
+// HandleLog 通过 SSE 实时推送日志文件（log/eino.log）新增内容。
+// 先定位到文件末尾，后台协程持续读取新行并发布，连接保持到客户端断开。
 func HandleLog(ctx context.Context, c *app.RequestContext) {
 	file, err := os.Open("log/eino.log")
 	if err != nil {
@@ -196,18 +210,18 @@ func HandleLog(ctx context.Context, c *app.RequestContext) {
 	}
 	defer file.Close()
 
-	// Create a new SSE stream
+	// 创建一个新的 SSE 流
 	s := sse.NewStream(c)
 	defer c.Flush()
 
-	// Seek to the end of the file
+	// 定位到日志文件末尾，仅推送新增内容
 	_, err = file.Seek(0, io.SeekEnd)
 	if err != nil {
 		log.Println("error seeking file:", err)
 		return
 	}
 
-	// Use a goroutine to continuously read new lines
+	// 使用协程持续读取新增行并推送
 	go func() {
 		reader := bufio.NewReader(file)
 		for {
@@ -217,7 +231,7 @@ func HandleLog(ctx context.Context, c *app.RequestContext) {
 				break
 			}
 
-			// If we got a line, publish it
+			// 读到一行则发布到 SSE 流
 			if line != "" {
 				err = s.Publish(&sse.Event{
 					Data: []byte(line),
@@ -228,7 +242,7 @@ func HandleLog(ctx context.Context, c *app.RequestContext) {
 				}
 			}
 
-			// If we hit EOF, wait a bit and try again
+			// 遇到 EOF 则稍作等待后重试
 			if err == io.EOF {
 				time.Sleep(100 * time.Millisecond)
 				continue
@@ -236,6 +250,6 @@ func HandleLog(ctx context.Context, c *app.RequestContext) {
 		}
 	}()
 
-	// Keep the connection open
+	// 保持连接打开，直到上下文取消
 	<-ctx.Done()
 }

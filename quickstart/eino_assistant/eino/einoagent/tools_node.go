@@ -27,6 +27,8 @@ import (
 	"github.com/cloudwego/eino/components/tool"
 )
 
+// GetTools 汇总 Agent 可用的全部工具列表：
+// Eino 助手工具、任务管理、打开文件/网址、Git 仓库克隆、DuckDuckGo 网页搜索。
 func GetTools(ctx context.Context) ([]tool.BaseTool, error) {
 	einoAssistantTool, err := NewEinoAssistantTool(ctx)
 	if err != nil {
@@ -62,11 +64,13 @@ func GetTools(ctx context.Context) ([]tool.BaseTool, error) {
 	}, nil
 }
 
+// defaultDDGSearchConfig 返回 DuckDuckGo 搜索工具的默认配置。
 func defaultDDGSearchConfig(ctx context.Context) (*duckduckgo.Config, error) {
 	config := &duckduckgo.Config{}
 	return config, nil
 }
 
+// NewDDGSearch 创建 DuckDuckGo 网页搜索工具，config 为空时使用默认配置。
 func NewDDGSearch(ctx context.Context, config *duckduckgo.Config) (tn tool.BaseTool, err error) {
 	if config == nil {
 		config, err = defaultDDGSearchConfig(ctx)
@@ -81,18 +85,22 @@ func NewDDGSearch(ctx context.Context, config *duckduckgo.Config) (tn tool.BaseT
 	return tn, nil
 }
 
+// NewOpenFileTool 创建"打开文件/目录/网址"工具，默认配置。
 func NewOpenFileTool(ctx context.Context) (tn tool.BaseTool, err error) {
 	return open.NewOpenFileTool(ctx, nil)
 }
 
+// NewGitCloneFile 创建"Git clone/pull 仓库"工具，默认配置。
 func NewGitCloneFile(ctx context.Context) (tn tool.BaseTool, err error) {
 	return gitclone.NewGitCloneFile(ctx, nil)
 }
 
+// NewEinoAssistantTool 创建"Eino 助手"工具（查询示例、仓库、文档、模板），默认配置。
 func NewEinoAssistantTool(ctx context.Context) (tn tool.BaseTool, err error) {
 	return einotool.NewEinoAssistantTool(ctx, nil)
 }
 
+// NewTaskTool 创建"任务管理"工具（增删改查待办任务），默认配置。
 func NewTaskTool(ctx context.Context) (tn tool.BaseTool, err error) {
 	return task.NewTaskTool(ctx, nil)
 }

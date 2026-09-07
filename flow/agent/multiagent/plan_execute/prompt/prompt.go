@@ -14,6 +14,15 @@
  * limitations under the License.
  */
 
+// Package prompt 定义了 "计划 -> 执行 -> 修正" 多智能体三个角色的默认 System Prompt。
+//
+//   - DefaultPlannerPrompt：规划者 prompt。要求输出"分步骤解决思路"，而非实际行程
+//   - DefaultExecutorPrompt：执行者 prompt。要求严格按计划逐步调用工具、验证行程
+//     是否自洽，工具调用完毕后输出"交给你了"
+//   - DefaultReviserPrompt：修订者 prompt。汇总执行信息产出行程，输出"待讨论的方案"；只有经过验证完全无误才输出"最终答案"
+//
+// 三个 prompt 共同实现了循环收敛机制：只要 reviser 不认可，就回到 executor 重新执行，
+// 直到输出"最终答案"为止。
 package prompt
 
 const (

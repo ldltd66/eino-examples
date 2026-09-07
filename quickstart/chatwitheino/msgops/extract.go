@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// 本文件提供消息文本提取和工具调用/结果解析函数。
+// 统一了 Message 和 AgenticMessage 两种结构的访问方式，
+// 上层代码可以通过这些函数透明地处理两种消息格式。
 package msgops
 
 import (
@@ -23,7 +26,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
-// Text returns the user-facing text found in a message.
+// Text 返回消息中面向用户的文本内容，兼容 Message 和 AgenticMessage。
 func Text[M adk.MessageType](msg M) string {
 	switch m := any(msg).(type) {
 	case *schema.Message:
@@ -35,7 +38,7 @@ func Text[M adk.MessageType](msg M) string {
 	}
 }
 
-// AssistantText returns generated assistant text from a message.
+// AssistantText 返回消息中的助手生成文本内容。
 func AssistantText[M adk.MessageType](msg M) string {
 	switch m := any(msg).(type) {
 	case *schema.Message:
@@ -59,16 +62,13 @@ func AssistantText[M adk.MessageType](msg M) string {
 	}
 }
 
-// AssistantDeltaText returns assistant text from one streaming chunk. It
-// intentionally delegates to AssistantText because schema.Message and
-// AgenticMessage currently expose streamed assistant deltas through the same
-// text-bearing fields; keeping this helper separate makes streaming call sites
-// explicit and leaves room for chunk-specific handling later.
+// AssistantDeltaText 返回单个流式 chunk 中的助手文本增量。
+// 目前委托给 AssistantText 实现，保持该辅助函数独立以便后续支持 chunk 特定处理。
 func AssistantDeltaText[M adk.MessageType](msg M) string {
 	return AssistantText(msg)
 }
 
-// HasContent reports whether a message carries any content worth persisting.
+// HasContent 判断消息是否包含值得持久化的内容。
 func HasContent[M adk.MessageType](msg M) bool {
 	switch m := any(msg).(type) {
 	case *schema.Message:
@@ -87,7 +87,7 @@ func HasContent[M adk.MessageType](msg M) bool {
 	}
 }
 
-// UserText returns text only for user-role messages.
+// UserText 只返回用户角色消息中的文本内容。
 func UserText[M adk.MessageType](msg M) string {
 	switch m := any(msg).(type) {
 	case *schema.Message:
@@ -111,7 +111,7 @@ func UserText[M adk.MessageType](msg M) string {
 	}
 }
 
-// ToolCalls extracts function tool calls from a message or streaming chunk.
+// ToolCalls 从消息或流式 chunk 中提取函数工具调用列表。
 func ToolCalls[M adk.MessageType](msg M) []ToolCall {
 	switch m := any(msg).(type) {
 	case *schema.Message:
@@ -158,7 +158,7 @@ func ToolCalls[M adk.MessageType](msg M) []ToolCall {
 	}
 }
 
-// ToolResults extracts function tool results from a message or streaming chunk.
+// ToolResults 从消息或流式 chunk 中提取函数工具执行结果列表。
 func ToolResults[M adk.MessageType](msg M) []ToolResult {
 	switch m := any(msg).(type) {
 	case *schema.Message:
@@ -191,7 +191,7 @@ func ToolResults[M adk.MessageType](msg M) []ToolResult {
 	}
 }
 
-// RoleLabel returns the human label used by chatwitheino UIs.
+// RoleLabel 返回消息的人类可读角色标签，用于 UI 展示。
 func RoleLabel[M adk.MessageType](msg M) string {
 	switch m := any(msg).(type) {
 	case *schema.Message:

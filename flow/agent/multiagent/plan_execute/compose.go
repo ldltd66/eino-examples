@@ -14,6 +14,22 @@
  * limitations under the License.
  */
 
+// Package main（本目录为 plan_execute 示例）
+// 本示例演示 "计划 -> 执行 -> 修正"(Plan-Execute-Reviser) 的多智能体编排模式，
+// 用于规划一天的主题乐园游玩行程。
+//
+// 三个智能体角色：
+//   - planner（规划者）：根据用户需求制定游玩计划，要求输出可执行的步骤列表
+//   - executor（执行者）：按计划逐步执行，通过工具查询乐园项目信息并生成行程
+//   - reviser（修订者）：检查执行者输出，若满意则回复"最终答案"结束流程，否则打回 executor 重新执行
+//
+// 图结构（存在环，使用 AnyPredecessor 触发模式 + MaxRunSteps 限制）：
+//
+//	START -> planner -> planner_to_list -> executor -> 分支(有工具调用? yes -> tools -> executor；
+//	no -> executor_to_list) -> reviser -> 分支(含"最终答案"? yes -> END；no -> reviser_to_list -> executor)
+//
+// 本文件负责：多智能体的编排逻辑（图构建、分支、消息格式转换、默认 prompt 兜底等）。
+// main.go 负责：模型装配与中间过程的实时打印展示。
 package main
 
 import (
@@ -237,6 +253,15 @@ func (r *PlanExecuteMultiAgent) Stream(ctx context.Context, input []*schema.Mess
 }
 
 // 把可执行的 Tool 转化为大模型可用的 Tool 信息
+// genToolInfos 将工具节点配置中的每个工具转换为模型能识别的 ToolInfo 列表，
+// 供 Executor 模型绑定工具使用。
+// 参数:
+//   - ctx: 上下文
+//   - config: 工具节点配置
+//
+// 返回值:
+//   - []*schema.ToolInfo: 所有工具的元信息列表
+//   - error: 任一工具 Info 调用失败时返回错误
 func genToolInfos(ctx context.Context, config compose.ToolsNodeConfig) ([]*schema.ToolInfo, error) {
 	toolInfos := make([]*schema.ToolInfo, 0, len(config.Tools))
 	for _, t := range config.Tools {
@@ -251,6 +276,23 @@ func genToolInfos(ctx context.Context, config compose.ToolsNodeConfig) ([]*schem
 	return toolInfos, nil
 }
 
+// convertMessagesForDeepSeek 将上下文消息转换为 DeepSeek 兼容的格式。
+//
+// 背景：DeepSeek 服务商（如火山引擎）当前不支持传入 ToolMessage（工具结果消息），
+// 因此需要把工具调用与工具结果改写为纯文本形式的 Assistant 消息，拼接进上下文。
+//
+// 转换规则：
+//   - 工具结果(Tool)消息：改写为 Assistant 文本消息（直接使用工具结果内容）
+//   - 带工具调用的 Assistant 消息：先输出正文，再把每个工具调用改写为
+//     "call <工具名> with <参数>, got response:" 这样的引导文本，
+//     这样后续的工具结果就会以普通 Assistant 文本的形式出现在对话中
+//   - 空内容消息会被过滤掉
+//   - 其他消息原样保留
+//
+// 参数:
+//   - messages: 原始上下文消息
+//
+// 返回值: 转换后的 DeepSeek 兼容消息列表
 func convertMessagesForDeepSeek(messages []*schema.Message) (converted []*schema.Message) {
 	converted = make([]*schema.Message, 0, len(messages)*2)
 	for _, message := range messages {
@@ -259,10 +301,12 @@ func convertMessagesForDeepSeek(messages []*schema.Message) (converted []*schema
 			converted = append(converted, schema.AssistantMessage(message.Content, nil))
 		case schema.Assistant:
 			if len(message.ToolCalls) == 0 {
+				// 无工具调用的助手消息：过滤空正文
 				if len(message.Content) > 0 {
 					converted = append(converted, message)
 				}
 			} else {
+				// 有工具调用：先输出正文（如果有），再将每个工具调用改写为引导文本
 				if len(message.Content) > 0 {
 					converted = append(converted, schema.AssistantMessage(message.Content, nil))
 				}
@@ -278,6 +322,16 @@ func convertMessagesForDeepSeek(messages []*schema.Message) (converted []*schema
 	return converted
 }
 
+// convertMessagesForArk 将上下文消息转换为 Ark 模型兼容的格式。
+// Ark 模型支持原生 ToolMessage，因此策略较简单：
+//   - 无工具调用的 Assistant 消息：过滤空正文
+//   - 带工具调用的 Assistant 消息：原样保留（其正文与 ToolCalls 均可直接传给 Ark）
+//   - 其他消息（System/User/Tool）原样保留
+//
+// 参数:
+//   - messages: 原始上下文消息
+//
+// 返回值: 转换后的 Ark 兼容消息列表
 func convertMessagesForArk(messages []*schema.Message) (converted []*schema.Message) {
 	converted = make([]*schema.Message, 0, len(messages)*2)
 	for _, message := range messages {

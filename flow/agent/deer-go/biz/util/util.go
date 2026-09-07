@@ -14,14 +14,21 @@
  * limitations under the License.
  */
 
+// Package util 提供 Deer-Go 应用共用的工具函数。
 package util
 
 import (
 	"math/rand"
 )
 
+// letters 是随机字符串使用的字母表（大小写英文字母）。
 const letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
+// RandStr 生成一个由随机英文字母组成的、长度为 n 的字符串。
+// 参数:
+//   - n: 目标长度
+//
+// 返回值: 随机字符串
 func RandStr(n int) string {
 	b := make([]byte, n)
 	for i := range b {

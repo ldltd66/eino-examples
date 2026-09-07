@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+// 本文件包含 a2ui 包流式转换函数的单元测试。
+// 验证 AgenticMessage 类型在流式转换后会话持久化时推理块信息完整保留。
 package a2ui
 
 import (

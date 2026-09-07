@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+// 本文件包含 jsonfix 中间件的单元测试，验证各种 LLM 输出的 JSON 格式异常场景。
 package jsonfix
 
 import (
@@ -26,10 +27,13 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+// echoEndpoint 是一个测试用的端点函数，原样返回工具输入的参数。
 func echoEndpoint(_ context.Context, in *compose.ToolInput) (*compose.ToolOutput, error) {
 	return &compose.ToolOutput{Result: in.Arguments}, nil
 }
 
+// TestInvokableMiddleware_RepairsJSON 测试 Invokable 中间件修复包含 LLM 标记的 JSON。
+// 输入：包含 <|FunctionCallBegin|> 和 <|FunctionCallEnd|> 标记的 JSON
 func TestInvokableMiddleware_RepairsJSON(t *testing.T) {
 	mw := Invokable
 	chained := mw(echoEndpoint)
@@ -50,6 +54,8 @@ func TestInvokableMiddleware_RepairsJSON(t *testing.T) {
 	}
 }
 
+// TestStreamableMiddleware_RepairsJSON 测试 Streamable 中间件修复包含未转义引号的 JSON。
+// 输入：值中包含未转义的双引号 "He said "hello" to me"
 func TestStreamableMiddleware_RepairsJSON(t *testing.T) {
 	mw := Streamable
 	var captured string
@@ -68,6 +74,7 @@ func TestStreamableMiddleware_RepairsJSON(t *testing.T) {
 	}
 }
 
+// TestInvokableMiddleware_NoChangeForValidJSON 测试合法 JSON 不会被修改。
 func TestInvokableMiddleware_NoChangeForValidJSON(t *testing.T) {
 	mw := Invokable
 	chained := mw(echoEndpoint)
@@ -82,6 +89,7 @@ func TestInvokableMiddleware_NoChangeForValidJSON(t *testing.T) {
 	}
 }
 
+// TestInvokableMiddleware_MissingBracesAndUnicode 测试缺失花括号和 Unicode 字符的修复。
 func TestInvokableMiddleware_MissingBracesAndUnicode(t *testing.T) {
 	mw := Invokable
 	chained := mw(echoEndpoint)
@@ -104,16 +112,20 @@ func TestInvokableMiddleware_MissingBracesAndUnicode(t *testing.T) {
 	}
 }
 
+// spyInvokable 是用于测试的间谍工具实现，原样返回输入参数。
 type spyInvokable struct{}
 
+// Info 返回工具信息。
 func (s *spyInvokable) Info(_ context.Context) (*schema.ToolInfo, error) {
 	return &schema.ToolInfo{Name: "spy", Desc: ""}, nil
 }
 
+// InvokableRun 执行工具调用，原样返回输入参数。
 func (s *spyInvokable) InvokableRun(_ context.Context, argumentsInJSON string, _ ...tool.Option) (string, error) {
 	return argumentsInJSON, nil
 }
 
+// TestToolsNodeMiddleware_RepairsInvokable 测试在 ToolsNode 中使用中间件修复包含未转义引号的 JSON。
 func TestToolsNodeMiddleware_RepairsInvokable(t *testing.T) {
 	tn, err := compose.NewToolNode(context.Background(), &compose.ToolsNodeConfig{
 		Tools:               []tool.BaseTool{&spyInvokable{}},
@@ -140,6 +152,8 @@ func TestToolsNodeMiddleware_RepairsInvokable(t *testing.T) {
 	}
 }
 
+// TestInvokableMiddleware_UnescapedBackslashesAndSingleQuotesAndTrailingComma
+// 测试反斜杠未转义、单引号、尾随逗号等常见 LLM 输出异常。
 func TestInvokableMiddleware_UnescapedBackslashesAndSingleQuotesAndTrailingComma(t *testing.T) {
 	mw := Invokable
 	chained := mw(echoEndpoint)
@@ -165,6 +179,7 @@ func TestInvokableMiddleware_UnescapedBackslashesAndSingleQuotesAndTrailingComma
 	}
 }
 
+// TestInvokableMiddleware_RawQuotesInsideStringValue 测试值中包含原始引号的修复。
 func TestInvokableMiddleware_RawQuotesInsideStringValue(t *testing.T) {
 	mw := Invokable
 	chained := mw(echoEndpoint)

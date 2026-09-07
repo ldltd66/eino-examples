@@ -24,15 +24,17 @@ import (
 	"github.com/cloudwego/eino/components/embedding"
 )
 
+// newEmbedding 创建文本向量化组件。
+// 使用火山方舟（ARK）的多模态 Embedding 接口，模型名称与 API Key 从环境变量读取。
 func newEmbedding(ctx context.Context) (eb embedding.Embedder, err error) {
-    // TODO Modify component configuration here.
-	apiType := ark.APITypeMultiModal 
-    config := &ark.EmbeddingConfig{
+	// TODO 在此修改组件配置。
+	apiType := ark.APITypeMultiModal
+	config := &ark.EmbeddingConfig{
 		BaseURL: "https://ark.cn-beijing.volces.com/api/v3",
-        Model:   os.Getenv("ARK_EMBEDDING_MODEL"),
-        APIKey:  os.Getenv("ARK_API_KEY"),
-        APIType: &apiType, 
-    }
+		Model:   os.Getenv("ARK_EMBEDDING_MODEL"),
+		APIKey:  os.Getenv("ARK_API_KEY"),
+		APIType: &apiType,
+	}
 	eb, err = ark.NewEmbedder(ctx, config)
 	if err != nil {
 		return nil, err

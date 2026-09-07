@@ -14,21 +14,21 @@
  * limitations under the License.
  */
 
-// This example demonstrates the BatchNode component for processing multiple inputs
-// through a Graph or Workflow with configurable concurrency and interrupt/resume support.
+// 本文件演示 BatchNode 组件的使用方式，通过多个场景展示
+// 如何通过 Graph 或 Workflow 批量处理多个输入，支持可配置的并发度和中断/恢复。
 //
-// Business Scenario: Document Review Pipeline
-// A compliance team needs to review multiple documents. Each document goes through
-// an automated review workflow, with high-priority documents requiring human approval.
+// 业务场景：文档审核流水线
+// 一个合规团队需要审核多个文档。每个文档经过自动化审核工作流，
+// 其中高优先级文档需要人工审批。
 //
-// Scenarios covered:
-//  1. Basic Sequential Processing - Process documents one at a time
-//  2. Concurrent Processing - Process multiple documents in parallel
-//  3. Compile Options - Configure inner workflow at compile time
-//  4. Invoke Options (Callbacks) - Add callbacks for monitoring
-//  5. Error Handling - Handle errors from individual tasks
-//  6. Interrupt & Resume - Human-in-the-loop for high-priority documents
-//  7. Parent Graph with Reduce - Integrate BatchNode in a larger pipeline
+// 场景列表：
+//  1. 基本顺序处理 - 逐个处理文档（MaxConcurrency=0）
+//  2. 并发处理 - 并行处理多个文档（MaxConcurrency>0）
+//  3. 编译选项 - 在编译时配置内部工作流
+//  4. 调用选项（回调） - 添加回调用于监控
+//  5. 错误处理 - 处理单个任务产生的错误
+//  6. 中断与恢复 - 人工在环（Human-in-the-loop）处理高优先级文档
+//  7. 父级 Graph + Reduce - 在更大的流水线中集成 BatchNode
 package main
 
 import (
@@ -46,8 +46,9 @@ import (
 	"github.com/cloudwego/eino-examples/compose/batch/batch"
 )
 
+// init 函数注册类型序列化名称，用于中断/恢复时的 checkpoint 持久化。
+// compose 的序列化机制要求所有需要持久化的类型都必须先注册名称。
 func init() {
-	// Register types for serialization (required for interrupt/resume checkpoint)
 	schema.RegisterName[ReviewRequest]("batch_example.ReviewRequest")
 	schema.RegisterName[ReviewResult]("batch_example.ReviewResult")
 	schema.RegisterName[*ApprovalDecision]("batch_example.ApprovalDecision")
@@ -55,43 +56,43 @@ func init() {
 	schema.RegisterName[[]ReviewResult]("batch_example.ReviewResultSlice")
 }
 
-// ReviewRequest represents a document to be reviewed
+// ReviewRequest 表示待审核的文档
 type ReviewRequest struct {
-	DocumentID string
-	Content    string
-	Priority   string // "high", "medium", "low"
+	DocumentID string // 文档唯一标识符
+	Content    string // 文档内容
+	Priority   string // 优先级："high"、"medium"、"low"
 }
 
-// ReviewResult contains the outcome of a document review
+// ReviewResult 包含文档审核的结果
 type ReviewResult struct {
-	DocumentID string
-	Approved   bool
-	Score      float64
-	Comments   string
-	ReviewedAt time.Time
+	DocumentID string    // 文档标识符
+	Approved   bool      // 是否通过审核
+	Score      float64   // 评分（0.0 ~ 1.0）
+	Comments   string    // 审核评语
+	ReviewedAt time.Time // 审核时间
 }
 
-// ReviewReport aggregates results from batch processing
+// ReviewReport 聚合批量处理的结果，生成汇总报告
 type ReviewReport struct {
-	TotalDocuments   int
-	ApprovedCount    int
-	RejectedCount    int
-	AverageScore     float64
-	HighPriorityPass int
-	Results          []ReviewResult
-	GeneratedAt      time.Time
+	TotalDocuments   int            // 文档总数
+	ApprovedCount    int            // 通过数
+	RejectedCount    int            // 拒绝数
+	AverageScore     float64        // 平均分
+	HighPriorityPass int            // 高优先级通过数
+	Results          []ReviewResult // 所有审核结果
+	GeneratedAt      time.Time      // 报告生成时间
 }
 
-// ApprovalDecision is the human decision for interrupted documents
+// ApprovalDecision 表示人工审批决定，用于中断恢复场景
 type ApprovalDecision struct {
-	Approved bool
-	Comments string
+	Approved bool   // 是否批准
+	Comments string // 审批意见
 }
 
-// BatchReviewInput wraps documents with batch metadata
+// BatchReviewInput 封装批量审核的输入，包含文档列表和批次名称
 type BatchReviewInput struct {
-	Documents []ReviewRequest
-	BatchName string
+	Documents []ReviewRequest // 待审核的文档列表
+	BatchName string          // 批次名称（用于日志和追踪）
 }
 
 func main() {
@@ -100,38 +101,44 @@ func main() {
 	fmt.Println("=== Document Review Pipeline Example ===")
 	fmt.Println()
 
+	// 依次执行所有场景
 	fmt.Println("--- Scenario 1: Basic Sequential Processing ---")
-	runBasicSequential(ctx)
+	runBasicSequential(ctx) // 场景1：基本顺序处理
 	fmt.Println()
 
 	fmt.Println("--- Scenario 2: Concurrent Processing ---")
-	runConcurrent(ctx)
+	runConcurrent(ctx) // 场景2：并发处理
 	fmt.Println()
 
 	fmt.Println("--- Scenario 3: With Compile Options ---")
-	runWithCompileOptions(ctx)
+	runWithCompileOptions(ctx) // 场景3：带编译选项
 	fmt.Println()
 
 	fmt.Println("--- Scenario 4: With Invoke Options (Callbacks) ---")
-	runWithInvokeOptions(ctx)
+	runWithInvokeOptions(ctx) // 场景4：带调用选项（回调）
 	fmt.Println()
 
 	fmt.Println("--- Scenario 5: Normal Error Handling ---")
-	runWithError(ctx)
+	runWithError(ctx) // 场景5：错误处理
 	fmt.Println()
 
 	fmt.Println("--- Scenario 6: Interrupt & Resume ---")
-	runInterruptAndResume(ctx)
+	runInterruptAndResume(ctx) // 场景6：中断与恢复
 	fmt.Println()
 
 	fmt.Println("--- Scenario 7: Parent Graph with Reduce Node ---")
-	runParentGraphWithReduce(ctx)
+	runParentGraphWithReduce(ctx) // 场景7：父级 Graph + Reduce
 	fmt.Println()
 
 	fmt.Println("=== All Scenarios Completed ===")
 }
 
-// createSampleDocuments generates test documents with rotating priorities
+// createSampleDocuments 生成指定数量的测试文档，优先级按 high/medium/low 轮换。
+//
+// 参数：
+//   - count：要生成的文档数量
+//
+// 返回：生成的文档切片
 func createSampleDocuments(count int) []ReviewRequest {
 	priorities := []string{"high", "medium", "low"}
 	docs := make([]ReviewRequest, count)
@@ -145,16 +152,20 @@ func createSampleDocuments(count int) []ReviewRequest {
 	return docs
 }
 
-// createSimpleReviewWorkflow creates a basic document review workflow
-// that simulates automated review with random scoring
+// createSimpleReviewWorkflow 创建一个基础的文档审核工作流。
+// 包含一个 "analyze" Lambda 节点，模拟自动审核并生成随机评分。
+//
+// 流程：START → analyze（自动审核）→ END
+//
+// 返回：编译就绪的 Workflow
 func createSimpleReviewWorkflow() *compose.Workflow[ReviewRequest, ReviewResult] {
 	workflow := compose.NewWorkflow[ReviewRequest, ReviewResult]()
 
 	workflow.AddLambdaNode("analyze", compose.InvokableLambda(func(ctx context.Context, req ReviewRequest) (ReviewResult, error) {
-		time.Sleep(50 * time.Millisecond) // Simulate processing time
+		time.Sleep(50 * time.Millisecond) // 模拟处理耗时
 
-		score := 0.5 + rand.Float64()*0.5
-		approved := score >= 0.7
+		score := 0.5 + rand.Float64()*0.5 // 生成 0.5~1.0 之间的随机评分
+		approved := score >= 0.7          // 评分 >= 0.7 则通过
 
 		return ReviewResult{
 			DocumentID: req.DocumentID,
@@ -170,16 +181,18 @@ func createSimpleReviewWorkflow() *compose.Workflow[ReviewRequest, ReviewResult]
 	return workflow
 }
 
-// Scenario 1: Basic Sequential Processing
-// Demonstrates: MaxConcurrency=0 for sequential execution
+// ========== 场景1：基本顺序处理 ==========
+// 演示 MaxConcurrency=0 的顺序执行模式。
+// 所有文档依次处理，总耗时为各文档处理时间之和。
 func runBasicSequential(ctx context.Context) {
 	docs := createSampleDocuments(3)
 	workflow := createSimpleReviewWorkflow()
 
+	// MaxConcurrency=0 表示顺序处理：一次只处理一个文档
 	batchNode := batch.NewBatchNode(&batch.NodeConfig[ReviewRequest, ReviewResult]{
 		Name:           "SequentialReviewer",
 		InnerTask:      workflow,
-		MaxConcurrency: 0, // Sequential: process one at a time
+		MaxConcurrency: 0, // 顺序执行
 	})
 
 	start := time.Now()
@@ -197,16 +210,18 @@ func runBasicSequential(ctx context.Context) {
 	}
 }
 
-// Scenario 2: Concurrent Processing
-// Demonstrates: MaxConcurrency>0 for parallel execution with limit
+// ========== 场景2：并发处理 ==========
+// 演示 MaxConcurrency>0 的并行执行模式。
+// 最多同时处理 MaxConcurrency 个文档，总耗时会显著减少。
 func runConcurrent(ctx context.Context) {
 	docs := createSampleDocuments(5)
 	workflow := createSimpleReviewWorkflow()
 
+	// MaxConcurrency=3 表示最多同时处理 3 个文档
 	batchNode := batch.NewBatchNode(&batch.NodeConfig[ReviewRequest, ReviewResult]{
 		Name:           "ConcurrentReviewer",
 		InnerTask:      workflow,
-		MaxConcurrency: 3, // Concurrent: up to 3 parallel tasks
+		MaxConcurrency: 3, // 并发执行，最多 3 个并行任务
 	})
 
 	start := time.Now()
@@ -224,8 +239,9 @@ func runConcurrent(ctx context.Context) {
 	}
 }
 
-// Scenario 3: With Compile Options
-// Demonstrates: InnerCompileOptions for configuring inner workflow at compile time
+// ========== 场景3：带编译选项 ==========
+// 演示 InnerCompileOptions 用于在编译时配置内部工作流。
+// 例如为内部工作流设置名称，方便调试和链路追踪。
 func runWithCompileOptions(ctx context.Context) {
 	docs := createSampleDocuments(3)
 	workflow := createSimpleReviewWorkflow()
@@ -234,8 +250,9 @@ func runWithCompileOptions(ctx context.Context) {
 		Name:           "NamedReviewer",
 		InnerTask:      workflow,
 		MaxConcurrency: 2,
+		// 内部工作流的编译选项：为调试/追踪设置名称
 		InnerCompileOptions: []compose.GraphCompileOption{
-			compose.WithGraphName("SingleDocumentReviewWorkflow"), // Name for debugging/tracing
+			compose.WithGraphName("SingleDocumentReviewWorkflow"),
 		},
 	})
 
@@ -251,8 +268,9 @@ func runWithCompileOptions(ctx context.Context) {
 	}
 }
 
-// Scenario 4: With Invoke Options (Callbacks)
-// Demonstrates: Callbacks for batch-level monitoring via context
+// ========== 场景4：带调用选项（回调） ==========
+// 演示通过 callbacks 实现批量级别的监控。
+// 回调会在每个子任务的开始、结束和错误时触发。
 func runWithInvokeOptions(ctx context.Context) {
 	docs := createSampleDocuments(3)
 	workflow := createSimpleReviewWorkflow()
@@ -263,7 +281,7 @@ func runWithInvokeOptions(ctx context.Context) {
 		MaxConcurrency: 0,
 	})
 
-	// Create callback handler for monitoring
+	// 创建回调处理器，用于监控每个子任务的执行
 	handler := callbacks.NewHandlerBuilder().
 		OnStartFn(func(ctx context.Context, info *callbacks.RunInfo, input callbacks.CallbackInput) context.Context {
 			fmt.Printf("  [Callback] OnStart: %s/%s\n", info.Component, info.Name)
@@ -279,7 +297,7 @@ func runWithInvokeOptions(ctx context.Context) {
 		}).
 		Build()
 
-	// Initialize callbacks in context
+	// 将回调处理器注入到上下文中
 	ctxWithCallback := callbacks.InitCallbacks(ctx, nil, handler)
 
 	results, err := batchNode.Invoke(ctxWithCallback, docs)
@@ -291,13 +309,16 @@ func runWithInvokeOptions(ctx context.Context) {
 	fmt.Printf("Processed %d documents with callbacks\n", len(results))
 }
 
-// Scenario 5: Normal Error Handling
-// Demonstrates: How BatchNode handles errors from individual tasks
+// ========== 场景5：错误处理 ==========
+// 演示 BatchNode 如何处理单个任务产生的错误。
+// 当某个任务（如 DOC-002）的处理函数返回错误时，
+// BatchNode 会将该错误包装后返回给调用方。
 func runWithError(ctx context.Context) {
 	workflow := compose.NewWorkflow[ReviewRequest, ReviewResult]()
 
+	// 创建一个会在特定文档上失败的工作流
 	workflow.AddLambdaNode("analyze", compose.InvokableLambda(func(ctx context.Context, req ReviewRequest) (ReviewResult, error) {
-		// Simulate validation failure for specific document
+		// 当文档 ID 为 DOC-002 时模拟验证失败
 		if req.DocumentID == "DOC-002" {
 			return ReviewResult{}, fmt.Errorf("validation failed for document %s: content too short", req.DocumentID)
 		}
@@ -328,23 +349,30 @@ func runWithError(ctx context.Context) {
 	fmt.Printf("Results: %v\n", results)
 }
 
-// Scenario 6: Interrupt & Resume
-// Demonstrates: Human-in-the-loop workflow using compose.Interrupt and compose.BatchResumeWithData
+// ========== 场景6：中断与恢复 ==========
+// 演示 Human-in-the-loop 工作流，使用 compose.Interrupt 和 compose.BatchResumeWithData。
 //
-// Flow:
-//  1. First invocation: High-priority documents interrupt for human review
-//  2. Extract interrupt contexts with document IDs
-//  3. Resume with approval decisions using BatchResumeWithData
-//  4. Interrupted tasks complete with human decisions
+// 执行流程：
+//  1. 首次调用：高优先级文档触发中断，等待人工审批
+//  2. 提取中断上下文，获取文档 ID
+//  3. 使用 BatchResumeWithData 携带审批决定恢复执行
+//  4. 被中断的任务用人工决策完成处理
+//
+// 关键 API：
+//   - compose.Interrupt：中断当前节点的执行，保存上下文
+//   - compose.GetInterruptState：检查是否为恢复调用
+//   - compose.GetResumeContext：获取恢复时携带的数据
+//   - compose.ExtractInterruptInfo：从错误中提取中断信息
+//   - compose.BatchResumeWithData：准备批量恢复的上下文
 func runInterruptAndResume(ctx context.Context) {
 	innerWorkflow := compose.NewWorkflow[ReviewRequest, ReviewResult]()
 
 	innerWorkflow.AddLambdaNode("analyze", compose.InvokableLambda(func(ctx context.Context, req ReviewRequest) (ReviewResult, error) {
 		if req.Priority == "high" {
-			// Check if this is a resume from previous interrupt
+			// 检查是否为之前中断的恢复调用
 			wasInterrupted, _, _ := compose.GetInterruptState[any](ctx)
 			if !wasInterrupted {
-				// First run: interrupt for human review
+				// 首次运行：高优先级文档触发中断
 				fmt.Printf("    Document %s requires human review (high priority)\n", req.DocumentID)
 				return ReviewResult{}, compose.Interrupt(ctx, map[string]string{
 					"document_id": req.DocumentID,
@@ -352,7 +380,7 @@ func runInterruptAndResume(ctx context.Context) {
 				})
 			}
 
-			// Resume: check if we have approval decision
+			// 恢复路径：检查是否携带了审批决定
 			isResumeTarget, hasData, decision := compose.GetResumeContext[*ApprovalDecision](ctx)
 			if isResumeTarget && hasData && decision != nil {
 				fmt.Printf("    Document %s resumed with decision: approved=%v\n", req.DocumentID, decision.Approved)
@@ -365,14 +393,14 @@ func runInterruptAndResume(ctx context.Context) {
 				}, nil
 			}
 
-			// Still waiting for decision
+			// 仍在等待决策
 			return ReviewResult{}, compose.Interrupt(ctx, map[string]string{
 				"document_id": req.DocumentID,
 				"reason":      "Still waiting for human approval",
 			})
 		}
 
-		// Non-high priority: auto-approve
+		// 非高优先级：自动通过
 		return ReviewResult{
 			DocumentID: req.DocumentID,
 			Approved:   true,
@@ -390,7 +418,7 @@ func runInterruptAndResume(ctx context.Context) {
 		MaxConcurrency: 0,
 	})
 
-	// Wrap BatchNode in a parent graph for proper interrupt handling
+	// 将 BatchNode 包装在父级 Graph 中，以支持正确的中断处理
 	parentGraph := compose.NewGraph[[]ReviewRequest, []ReviewResult]()
 	_ = parentGraph.AddLambdaNode("batch_review", compose.InvokableLambda(func(ctx context.Context, inputs []ReviewRequest) ([]ReviewResult, error) {
 		return batchNode.Invoke(ctx, inputs)
@@ -398,7 +426,7 @@ func runInterruptAndResume(ctx context.Context) {
 	_ = parentGraph.AddEdge(compose.START, "batch_review")
 	_ = parentGraph.AddEdge("batch_review", compose.END)
 
-	// Compile with checkpoint store for state persistence
+	// 使用内存 checkpoint store 进行状态持久化（生产环境应使用持久化存储）
 	store := newMemoryCheckpointStore()
 	runner, err := parentGraph.Compile(ctx,
 		compose.WithGraphName("InterruptResumeDemo"),
@@ -418,16 +446,16 @@ func runInterruptAndResume(ctx context.Context) {
 
 	checkpointID := "interrupt-resume-demo-001"
 
-	// Step 1: First invocation - high priority docs will interrupt
+	// 第一次调用：高优先级文档会触发中断
 	fmt.Println("First invocation (will interrupt for high priority docs):")
 	results, err := runner.Invoke(ctx, docs, compose.WithCheckPointID(checkpointID))
 	if err != nil {
-		// Step 2: Extract interrupt info
+		// 从错误中提取中断信息
 		info, infoOk := compose.ExtractInterruptInfo(err)
 		if infoOk && len(info.InterruptContexts) > 0 {
 			fmt.Printf("\n  Interrupt detected! Found %d interrupt context(s):\n", len(info.InterruptContexts))
 
-			// Step 3: Prepare resume data with approval decisions
+			// 为每个中断准备恢复数据（审批决定）
 			resumeData := make(map[string]any)
 			for i, iCtx := range info.InterruptContexts {
 				infoMap, _ := iCtx.Info.(map[string]string)
@@ -435,13 +463,14 @@ func runInterruptAndResume(ctx context.Context) {
 				fmt.Printf("    %d. ID=%s\n", i+1, iCtx.ID)
 				fmt.Printf("       Address=%v\n", iCtx.Address)
 				fmt.Printf("       DocumentID=%s, Reason=%s\n", docID, infoMap["reason"])
+				// 为每个中断项生成一个批准决策
 				resumeData[iCtx.ID] = &ApprovalDecision{
 					Approved: true,
 					Comments: fmt.Sprintf("Approved by supervisor for %s", docID),
 				}
 			}
 
-			// Step 4: Resume with approval decisions
+			// 使用 BatchResumeWithData 携带审批决定恢复执行
 			fmt.Println("\n  Resuming with approval decisions...")
 			resumeCtx := compose.BatchResumeWithData(ctx, resumeData)
 			results, err = runner.Invoke(resumeCtx, nil, compose.WithCheckPointID(checkpointID))
@@ -466,18 +495,22 @@ func runInterruptAndResume(ctx context.Context) {
 	}
 }
 
-// memoryCheckpointStore is a simple in-memory checkpoint store for demos
+// memoryCheckpointStore 是用于演示的简单内存 checkpoint 存储。
+// 实现了 compose.CheckPointStore 接口，数据存储在 map 中。
+// 注意：生产环境应使用 Redis、数据库等持久化存储。
 type memoryCheckpointStore struct {
-	mu   sync.RWMutex
-	data map[string][]byte
+	mu   sync.RWMutex      // 读写锁，保证并发安全
+	data map[string][]byte // checkpoint ID -> 序列化后的数据
 }
 
+// newMemoryCheckpointStore 创建并返回一个新的内存 checkpoint 存储实例。
 func newMemoryCheckpointStore() *memoryCheckpointStore {
 	return &memoryCheckpointStore{
 		data: make(map[string][]byte),
 	}
 }
 
+// Get 根据 checkpoint ID 获取存储的数据。
 func (m *memoryCheckpointStore) Get(_ context.Context, id string) ([]byte, bool, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -485,6 +518,7 @@ func (m *memoryCheckpointStore) Get(_ context.Context, id string) ([]byte, bool,
 	return data, ok, nil
 }
 
+// Set 根据 checkpoint ID 存储数据。
 func (m *memoryCheckpointStore) Set(_ context.Context, id string, data []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -492,11 +526,18 @@ func (m *memoryCheckpointStore) Set(_ context.Context, id string, data []byte) e
 	return nil
 }
 
-// Scenario 7: Parent Graph with Reduce Node
-// Demonstrates:
-//   - BatchNode as a node in a larger pipeline
-//   - WithInnerOptions for passing runtime options (callbacks) to inner tasks
-//   - Reduce pattern: aggregate batch results into a summary report
+// ========== 场景7：父级 Graph + Reduce 节点 ==========
+// 演示 BatchNode 作为更大流水线中的一个节点使用，
+// 结合 WithInnerOptions 传递运行时选项和 Reduce 模式聚合结果。
+//
+// 流水线流程：
+//
+//	START → preprocess(预处理) → batch_review(批量审核) → reduce(汇总报告) → END
+//
+// 关键特性：
+//   - BatchNode 嵌入在父级 Graph 中
+//   - WithInnerOptions 将回调传递给每个内部任务
+//   - Reduce 节点将批量结果聚合成汇总报告
 func runParentGraphWithReduce(ctx context.Context) {
 	innerWorkflow := createSimpleReviewWorkflow()
 
@@ -509,23 +550,24 @@ func runParentGraphWithReduce(ctx context.Context) {
 		},
 	})
 
+	// 创建父级 Graph：输入 BatchReviewInput，输出 ReviewReport
 	parentGraph := compose.NewGraph[BatchReviewInput, ReviewReport]()
 
-	// Node 1: Preprocess - extract documents from batch input
+	// 节点1：预处理 - 从批次输入中提取文档列表
 	_ = parentGraph.AddLambdaNode("preprocess", compose.InvokableLambda(func(ctx context.Context, input BatchReviewInput) ([]ReviewRequest, error) {
 		fmt.Printf("  Preprocessing batch '%s' with %d documents\n", input.BatchName, len(input.Documents))
 		return input.Documents, nil
 	}))
 
-	// Node 2: Batch Review - process all documents with progress tracking
+	// 节点2：批量审核 - 使用 BatchNode 处理所有文档，带进度追踪
 	_ = parentGraph.AddLambdaNode("batch_review", compose.InvokableLambda(func(ctx context.Context, inputs []ReviewRequest) ([]ReviewResult, error) {
 		fmt.Printf("  Starting batch review of %d documents\n", len(inputs))
 
-		// Progress tracking with atomic counter (thread-safe for concurrent processing)
+		// 使用原子计数器追踪进度（并发安全）
 		var completedCount int32
 		totalCount := int32(len(inputs))
 
-		// Create callback for progress tracking
+		// 创建进度追踪回调
 		reviewProgressHandler := callbacks.NewHandlerBuilder().
 			OnEndFn(func(ctx context.Context, info *callbacks.RunInfo, output callbacks.CallbackOutput) context.Context {
 				if info.Component == "Workflow" {
@@ -536,13 +578,13 @@ func runParentGraphWithReduce(ctx context.Context) {
 			}).
 			Build()
 
-		// Use WithInnerOptions to pass callbacks to each inner task
+		// 使用 WithInnerOptions 将回调传递给每个内部任务
 		return batchNode.Invoke(ctx, inputs,
 			batch.WithInnerOptions(compose.WithCallbacks(reviewProgressHandler)),
 		)
 	}))
 
-	// Node 3: Reduce - aggregate results into a report
+	// 节点3：Reduce - 将审核结果汇总为报告
 	_ = parentGraph.AddLambdaNode("reduce", compose.InvokableLambda(func(ctx context.Context, results []ReviewResult) (ReviewReport, error) {
 		fmt.Printf("  Reducing %d results into report\n", len(results))
 
@@ -552,6 +594,7 @@ func runParentGraphWithReduce(ctx context.Context) {
 			GeneratedAt:    time.Now(),
 		}
 
+		// 遍历所有结果，统计通过/拒绝数量和总评分
 		var totalScore float64
 		for _, r := range results {
 			totalScore += r.Score
@@ -569,7 +612,7 @@ func runParentGraphWithReduce(ctx context.Context) {
 		return report, nil
 	}))
 
-	// Connect nodes: preprocess -> batch_review -> reduce
+	// 连接节点形成流水线：preprocess → batch_review → reduce
 	_ = parentGraph.AddEdge(compose.START, "preprocess")
 	_ = parentGraph.AddEdge("preprocess", "batch_review")
 	_ = parentGraph.AddEdge("batch_review", "reduce")
@@ -581,6 +624,7 @@ func runParentGraphWithReduce(ctx context.Context) {
 		return
 	}
 
+	// 构造输入：5 个文档的 Q4 合规审核批次
 	input := BatchReviewInput{
 		Documents: createSampleDocuments(5),
 		BatchName: "Q4-Compliance-Review",
@@ -593,6 +637,7 @@ func runParentGraphWithReduce(ctx context.Context) {
 		return
 	}
 
+	// 输出汇总报告
 	fmt.Println("\n=== Review Report ===")
 	fmt.Printf("  Total Documents:  %d\n", report.TotalDocuments)
 	fmt.Printf("  Approved:         %d\n", report.ApprovedCount)

@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// 本文件实现 A2UI 事件流的转换和输出逻辑。
+// 将 Agent 产生的事件流转换成 A2UI JSONL 消息写入目标 writer，
+// 支持流式文本、工具调用/结果、人工审批中断等场景的 UI 渲染。
 package a2ui
 
 import (
@@ -29,8 +32,8 @@ import (
 	"github.com/cloudwego/eino-examples/quickstart/chatwitheino/msgops"
 )
 
-// RenderHistory writes the beginRendering + history surfaceUpdate messages to w
-// without running an agent. Used to populate the chat window when a session is selected.
+// RenderHistory 将 beginRendering 和历史记录 surfaceUpdate 消息写入 w。
+// 不运行 Agent，用于选中会话时填充聊天窗口的既有消息。
 func RenderHistory[M adk.MessageType](w io.Writer, sessionID string, history []M) error {
 	surfaceID := "chat-" + sessionID
 	rootChildren := make([]string, 0, len(history))
@@ -45,11 +48,13 @@ func RenderHistory[M adk.MessageType](w io.Writer, sessionID string, history []M
 	return emitHistory(w, surfaceID, history, rootChildren)
 }
 
-// StreamToWriter converts an agent event stream into A2UI JSONL messages written to w.
-// It returns the content of the last assistant text response, all intermediate messages
-// (assistant tool-call messages and tool results) for session persistence,
-// the interrupt ID if the agent was paused awaiting human approval (non-empty),
-// the final A2UI msgIdx, and any error.
+// StreamToWriter 将 Agent 事件流转换为 A2UI JSONL 消息写入 w。
+// 返回值包括：
+//   - lastContent：最后一条助手文本回复内容
+//   - intermediates：所有中间消息（助手工具调用消息和工具结果），用于会话持久化
+//   - interruptID：若 Agent 因等待人工审批而暂停则非空
+//   - msgIdx：最终的 A2UI 组件序号
+//   - err：事件流处理错误
 func StreamToWriter[M adk.MessageType](w io.Writer, sessionID string, history []M, events *adk.AsyncIterator[*adk.TypedAgentEvent[M]]) (string, []M, string, int, error) {
 	surfaceID := "chat-" + sessionID
 
@@ -72,12 +77,12 @@ func StreamToWriter[M adk.MessageType](w io.Writer, sessionID string, history []
 	return lastContent, intermediates, interruptID, msgIdx, err
 }
 
-// StreamContinue resumes an interrupted stream without resetting the client UI.
-// It continues from startMsgIdx, appending new chips to the existing component tree.
+// StreamContinue 在不重置客户端 UI 的情况下恢复中断的流。
+// 从 startMsgIdx 位置继续，向现有组件树追加新的组件。
 func StreamContinue[M adk.MessageType](w io.Writer, sessionID string, startMsgIdx int, events *adk.AsyncIterator[*adk.TypedAgentEvent[M]]) (string, string, int, error) {
 	surfaceID := "chat-" + sessionID
 
-	// Reconstruct rootChildren to match the client's current component tree.
+	// 重建 rootChildren，使其与客户端当前的组件树一致。
 	rootChildren := make([]string, startMsgIdx)
 	for i := range rootChildren {
 		rootChildren[i] = fmt.Sprintf("msg-%d-card", i)
@@ -88,18 +93,16 @@ func StreamContinue[M adk.MessageType](w io.Writer, sessionID string, startMsgId
 	return lastContent, interruptID, msgIdx, err
 }
 
-// streamEvents is the shared event-processing loop used by StreamToWriter and StreamContinue.
-// Returns: last assistant text content, intermediate messages (tool calls + tool results),
-// interrupt ID (if any), and error.
+// streamEvents 是 StreamToWriter 和 StreamContinue 共用的事件处理循环。
+// 处理不同类型的事件：工具结果、流式文本、静态消息、中断和退出。
 func streamEvents[M adk.MessageType](w io.Writer, surfaceID string, rootChildren *[]string, msgIdx *int, events *adk.AsyncIterator[*adk.TypedAgentEvent[M]]) (string, []M, string, error) {
 	var lastContent strings.Builder
 	var interruptID string
 	var intermediates []M
 
-	// writerBroken is set when SSE writes fail (e.g. browser aborted the
-	// fetch during a preempt). When true we stop writing to the UI but keep
-	// consuming events so that intermediates are fully accumulated for
-	// session persistence.
+	// writerBroken 在 SSE 写入失败时置为 true（例如浏览器在抢占期间中止了
+	// fetch）。为 true 后我们不再向 UI 写入，但仍继续消费事件，
+	// 以便完整累积中间结果用于会话持久化。
 	writerBroken := false
 
 	for {
@@ -124,7 +127,7 @@ func streamEvents[M adk.MessageType](w io.Writer, surfaceID string, rootChildren
 			return lastContent.String(), intermediates, "", event.Err
 		}
 
-		// Detect interrupt: the agent is paused awaiting human input.
+		// 检测中断：Agent 已暂停，等待人工输入。
 		if event.Action != nil && event.Action.Interrupted != nil {
 			ictxs := event.Action.Interrupted.InterruptContexts
 			var desc string
@@ -342,7 +345,7 @@ func streamEvents[M adk.MessageType](w io.Writer, surfaceID string, rootChildren
 	return lastContent.String(), intermediates, interruptID, nil
 }
 
-// formatToolCall formats a function tool call for display in a chip.
+// formatToolCall 格式化函数工具调用用于组件展示。
 func formatToolCall(tc msgops.ToolCall) string {
 	text := "🔧 " + tc.Name
 	if tc.Args != "" {
@@ -355,7 +358,7 @@ func formatToolCall(tc msgops.ToolCall) string {
 	return text
 }
 
-// emitTextCard emits a text card with full content (non-streaming path).
+// emitTextCard 发出包含完整内容的文本卡片（非流式路径）。
 func emitTextCard(w io.Writer, surfaceID string, rootChildren *[]string, msgIdx *int, roleLabel, content string) error {
 	idx := *msgIdx
 	cardID := fmt.Sprintf("msg-%d-card", idx)
@@ -373,7 +376,8 @@ func emitTextCard(w io.Writer, surfaceID string, rootChildren *[]string, msgIdx 
 	return emitDataUpdate(w, surfaceID, dataKey, content)
 }
 
-// emitToolChip emits a compact single-line chip for tool calls or tool results.
+// emitToolChip 发出一个紧凑的单行组件，用于展示工具调用或工具结果。
+// 长内容会被截断；审批请求卡片不截断，用户需要完整上下文做决策。
 func emitToolChip(w io.Writer, surfaceID string, rootChildren *[]string, msgIdx *int, kind, text string) error {
 	idx := *msgIdx
 	cardID := fmt.Sprintf("msg-%d-card", idx)
@@ -384,8 +388,8 @@ func emitToolChip(w io.Writer, surfaceID string, rootChildren *[]string, msgIdx 
 	*rootChildren = append(*rootChildren, cardID)
 	*msgIdx++
 
-	// Truncate long tool output to keep the UI tidy.
-	// Approval cards are never truncated — users need the full context to decide.
+	// 截断过长的工具输出，保持界面整洁。
+	// 审批卡片永不截断——用户需要完整上下文来做决策。
 	display := text
 	if kind != "approval needed" && len([]rune(display)) > 300 {
 		display = string([]rune(display)[:300]) + "…"
@@ -405,6 +409,7 @@ func emitToolChip(w io.Writer, surfaceID string, rootChildren *[]string, msgIdx 
 	})
 }
 
+// emitHistory 将历史消息序列化为 A2UI 组件树。
 func emitHistory[M adk.MessageType](w io.Writer, surfaceID string, history []M, rootChildren []string) error {
 	comps := []Component{
 		{ID: "root-col", Component: ComponentValue{Column: &ColumnComp{Children: append([]string{}, rootChildren...)}}},
@@ -435,6 +440,7 @@ func emitHistory[M adk.MessageType](w io.Writer, surfaceID string, history []M, 
 	return emit(w, Message{SurfaceUpdate: &SurfaceUpdateMsg{SurfaceID: surfaceID, Components: comps}})
 }
 
+// emitMessageShell 发出一个带数据绑定的消息卡片框架，文本内容通过后续 DataModelUpdate 填充。
 func emitMessageShell(w io.Writer, surfaceID string, rootChildren []string, cardID, colID, roleID, contentID, dataKey, roleLabel string) error {
 	return emit(w, Message{
 		SurfaceUpdate: &SurfaceUpdateMsg{
@@ -450,6 +456,7 @@ func emitMessageShell(w io.Writer, surfaceID string, rootChildren []string, card
 	})
 }
 
+// emitDataUpdate 发出数据模型更新消息，绑定指定 key 的文本内容。
 func emitDataUpdate(w io.Writer, surfaceID, dataKey, content string) error {
 	return emit(w, Message{
 		DataModelUpdate: &DataModelUpdateMsg{
@@ -459,6 +466,7 @@ func emitDataUpdate(w io.Writer, surfaceID, dataKey, content string) error {
 	})
 }
 
+// emit 将 A2UI 消息编码为 JSONL 并写入 w。
 func emit(w io.Writer, msg Message) error {
 	data, err := Encode(msg)
 	if err != nil {

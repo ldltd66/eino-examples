@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// ch04 是 Eino ADK 入门示例：工具调用 Agent。
+// 在会话持久化的基础上，引入了 LocalBackend 提供的文件系统工具（ls、read_file、grep 等）。
+// Agent 可以读取项目文件来回答用户问题，演示了 deep.NewTyped 的 Agent 构建方式。
 package main
 
 import (

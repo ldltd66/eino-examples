@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+// 本包提供基于文件（JSONL）的简单会话记忆实现，
+// 每个会话对应目录下的一个 .jsonl 文件，消息按行追加。
 package mem
 
 import (
@@ -28,6 +30,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+// GetDefaultMemory 返回默认的简单记忆实例（数据目录 data/memory，滑动窗口 6 条）。
 func GetDefaultMemory() *SimpleMemory {
 	return NewSimpleMemory(SimpleMemoryConfig{
 		Dir:           "data/memory",
@@ -35,11 +38,13 @@ func GetDefaultMemory() *SimpleMemory {
 	})
 }
 
+// SimpleMemoryConfig 配置 SimpleMemory 的存储目录与历史窗口大小。
 type SimpleMemoryConfig struct {
 	Dir           string
 	MaxWindowSize int
 }
 
+// NewSimpleMemory 创建 SimpleMemory 实例，先确保存储目录存在。
 func NewSimpleMemory(cfg SimpleMemoryConfig) *SimpleMemory {
 	if cfg.Dir == "" {
 		cfg.Dir = "/tmp/eino/memory"
@@ -55,7 +60,7 @@ func NewSimpleMemory(cfg SimpleMemoryConfig) *SimpleMemory {
 	}
 }
 
-// simple memory can store messages of each conversation
+// SimpleMemory 按会话分别保存各对话的消息。
 type SimpleMemory struct {
 	mu            sync.Mutex
 	dir           string
@@ -63,6 +68,8 @@ type SimpleMemory struct {
 	conversations map[string]*Conversation
 }
 
+// GetConversation 获取指定会话；若内存中没有则从磁盘加载，
+// createIfNotExist 为 true 且文件不存在时自动创建空会话。
 func (m *SimpleMemory) GetConversation(id string, createIfNotExist bool) *Conversation {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -98,6 +105,7 @@ func (m *SimpleMemory) GetConversation(id string, createIfNotExist bool) *Conver
 	return m.conversations[id]
 }
 
+// ListConversations 返回所有会话 ID（即数据目录下的 .jsonl 文件名去除扩展名）。
 func (m *SimpleMemory) ListConversations() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -118,6 +126,7 @@ func (m *SimpleMemory) ListConversations() []string {
 	return ids
 }
 
+// DeleteConversation 删除指定会话：移除对应文件并从内存缓存清除。
 func (m *SimpleMemory) DeleteConversation(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -131,6 +140,7 @@ func (m *SimpleMemory) DeleteConversation(id string) error {
 	return nil
 }
 
+// Conversation 表示单个会话：内存中的消息列表 + 磁盘文件路径 + 窗口大小限制。
 type Conversation struct {
 	mu sync.Mutex
 
@@ -142,6 +152,7 @@ type Conversation struct {
 	maxWindowSize int
 }
 
+// Append 追加一条消息到会话，并同步追加写入磁盘文件。
 func (c *Conversation) Append(msg *schema.Message) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -151,6 +162,7 @@ func (c *Conversation) Append(msg *schema.Message) {
 	c.save(msg)
 }
 
+// GetFullMessages 返回会话的全部消息（无窗口裁剪）。
 func (c *Conversation) GetFullMessages() []*schema.Message {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -158,7 +170,7 @@ func (c *Conversation) GetFullMessages() []*schema.Message {
 	return c.Messages
 }
 
-// get messages with max window size
+// GetMessages 返回受限窗口大小的消息列表（超出窗口时仅保留最近 N 条）。
 func (c *Conversation) GetMessages() []*schema.Message {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -170,6 +182,7 @@ func (c *Conversation) GetMessages() []*schema.Message {
 	return c.Messages
 }
 
+// load 从磁盘 JSONL 文件按行读取消息到内存，用于恢复历史会话。
 func (c *Conversation) load() error {
 	reader, err := os.Open(c.filePath)
 	if err != nil {
@@ -194,10 +207,11 @@ func (c *Conversation) load() error {
 	return nil
 }
 
+// save 将单条消息以 JSON 格式一行追加写入磁盘文件。
 func (c *Conversation) save(msg *schema.Message) {
 	str, _ := json.Marshal(msg)
 
-	// Append to file
+	// 追加写入文件（以附加模式打开或创建）
 	f, err := os.OpenFile(c.filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return

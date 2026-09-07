@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+// 本文件提供消息构造辅助函数，封装了 User / System / Assistant / ToolResult 消息的创建。
+// 所有函数均支持 Message 和 AgenticMessage 两种泛型类型，自动适配底层消息结构。
 package msgops
 
 import (
@@ -21,7 +23,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
-// ToolCall contains the common function-tool-call fields used by the examples.
+// ToolCall 包含示例所用的通用函数工具调用字段。
 type ToolCall struct {
 	ID    string
 	Name  string
@@ -29,14 +31,14 @@ type ToolCall struct {
 	Index int
 }
 
-// ToolResult contains the common function-tool-result fields used by the examples.
+// ToolResult 包含示例所用的通用函数工具结果字段。
 type ToolResult struct {
 	ID      string
 	Name    string
 	Content string
 }
 
-// NewUser constructs a user message for M.
+// NewUser 构造一条用户消息，根据消息类型自动选择 Message 或 AgenticMessage 格式。
 func NewUser[M adk.MessageType](text string) M {
 	if KindOf[M]() == KindAgentic {
 		return any(schema.UserAgenticMessage(text)).(M)
@@ -44,7 +46,7 @@ func NewUser[M adk.MessageType](text string) M {
 	return any(schema.UserMessage(text)).(M)
 }
 
-// NewSystem constructs a system message for M.
+// NewSystem 构造一条系统消息。
 func NewSystem[M adk.MessageType](text string) M {
 	if KindOf[M]() == KindAgentic {
 		return any(schema.SystemAgenticMessage(text)).(M)
@@ -52,7 +54,8 @@ func NewSystem[M adk.MessageType](text string) M {
 	return any(schema.SystemMessage(text)).(M)
 }
 
-// NewAssistant constructs an assistant message with optional function tool calls.
+// NewAssistant 构造一条助手消息，可附带函数工具调用信息。
+// AgenticMessage 使用 ContentBlocks 结构，传统 Message 使用 ToolCall 切片。
 func NewAssistant[M adk.MessageType](text string, calls []ToolCall) M {
 	if KindOf[M]() == KindAgentic {
 		blocks := make([]*schema.ContentBlock, 0, len(calls)+1)
@@ -84,7 +87,7 @@ func NewAssistant[M adk.MessageType](text string, calls []ToolCall) M {
 	return any(schema.AssistantMessage(text, schemaCalls)).(M)
 }
 
-// NewToolResult constructs a tool-result message for M.
+// NewToolResult 构造一条工具执行结果消息。
 func NewToolResult[M adk.MessageType](id, name, content string) M {
 	if KindOf[M]() == KindAgentic {
 		var blocks []*schema.FunctionToolResultContentBlock

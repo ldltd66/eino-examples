@@ -32,7 +32,8 @@ import (
 //go:embed web
 var webContent embed.FS
 
-// BindRoutes 注册路由
+// BindRoutes 注册 /task 组的路由：
+// POST /api 接收任务请求并转发给任务工具处理，根路径与静态文件从内嵌资源提供。
 func BindRoutes(r *route.RouterGroup) error {
 	ctx := context.Background()
 

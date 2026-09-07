@@ -14,6 +14,14 @@
  * limitations under the License.
  */
 
+// http_agent 是"ReAct 智能体 + HTTP 服务"示例模板。
+// 用 Hertz 提供 /chat 接口，通过 SSE 流式输出 Agent 回答；
+// 每个会话 ID 对应一段独立对话历史，保存在内存中。
+// HTTP 客户端可参考同目录下 client/main.go（交互式命令行客户端）。
+// 用法：
+//
+//	go run main.go -model=ep-xxxx -apikey=xxx
+//	然后访问: http://127.0.0.1:8888/chat?id=123&msg=hello
 package main
 
 import (
@@ -132,6 +140,7 @@ func main() {
 	h.Spin()
 }
 
+// NewAgent 构建 ReAct 智能体：模型 + 工具列表绑定到 AgentConfig。
 func NewAgent(ctx context.Context) (*react.Agent, error) {
 	// 初始化模型
 	m, err := PrepareModel(ctx)
@@ -158,6 +167,7 @@ func NewAgent(ctx context.Context) (*react.Agent, error) {
 	return agent, nil
 }
 
+// PrepareModel 创建 ARK 豆包大模型实例。
 func PrepareModel(ctx context.Context) (model.ChatModel, error) {
 	// eg. 使用 ark 豆包大模型, or openai: openai.NewChatModel at github.com/cloudwego/eino-ext/components/model/openai
 	arkModel, err := ark.NewChatModel(ctx, &ark.ChatModelConfig{
@@ -170,6 +180,7 @@ func PrepareModel(ctx context.Context) (model.ChatModel, error) {
 	return arkModel, nil
 }
 
+// PrepareTools 准备 Agent 可用的工具列表（本模板只包含 DuckDuckGo 搜索工具）。
 func PrepareTools(ctx context.Context) ([]tool.BaseTool, error) {
 	ddg, err := duckduckgo.NewTextSearchTool(ctx, &duckduckgo.Config{})
 	if err != nil {
@@ -178,12 +189,13 @@ func PrepareTools(ctx context.Context) ([]tool.BaseTool, error) {
 	return []tool.BaseTool{ddg}, nil
 }
 
-// simple memory can store messages of each conversation
+// SimpleMemory 是一个简单的内存会话存储，按会话 ID 管理多个会话。
 type SimpleMemory struct {
 	mu            sync.Mutex
 	conversations map[string]*Conversation
 }
 
+// GetOrCreateConversation 获取指定会话，不存在时自动创建。
 func (m *SimpleMemory) GetOrCreateConversation(id string) *Conversation {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -198,6 +210,7 @@ func (m *SimpleMemory) GetOrCreateConversation(id string) *Conversation {
 	return m.conversations[id]
 }
 
+// Conversation 表示单个会话的内存消息列表。
 type Conversation struct {
 	mu sync.Mutex
 
@@ -205,6 +218,7 @@ type Conversation struct {
 	Messages []*schema.Message
 }
 
+// Append 追加一条消息到会话。
 func (c *Conversation) Append(msg *schema.Message) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -212,6 +226,7 @@ func (c *Conversation) Append(msg *schema.Message) {
 	c.Messages = append(c.Messages, msg)
 }
 
+// GetMessages 返回会话的全部消息。
 func (c *Conversation) GetMessages() []*schema.Message {
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -14,6 +14,15 @@
  * limitations under the License.
  */
 
+// einoagent 是 eino-assistant 的 Web 服务入口程序。
+//
+// 通过 Hertz 框架启动 HTTP 服务，对外提供两组 API：
+//   - /task/*   : 任务管理相关接口（增删改查待办任务）
+//   - /agent/*  : Agent 对话相关接口（基于 ReAct + RAG 的智能助手）
+//
+// 启动前必须配置环境变量：ARK_CHAT_MODEL、ARK_EMBEDDING_MODEL、ARK_API_KEY。
+// 默认监听 127.0.0.1:8080，可通过 PORT / HOST 环境变量覆盖。
+// 若配置了 APMPLUS_APP_KEY，则自动启用火山引擎应用性能监控（APMPlus）。
 package main
 
 import (
@@ -35,6 +44,7 @@ import (
 	"github.com/cloudwego/eino-examples/quickstart/eino_assistant/pkg/env"
 )
 
+// init 在程序启动时执行 Eino 可视化调试初始化，并检查必需的环境变量。
 func init() {
 	if os.Getenv("EINO_DEBUG") != "false" {
 		err := devops.Init(context.Background())
@@ -43,7 +53,7 @@ func init() {
 		}
 	}
 
-	// check some essential envs
+	// 检查一些必要的环境变量
 	env.MustHasEnvs("ARK_CHAT_MODEL", "ARK_EMBEDDING_MODEL", "ARK_API_KEY")
 }
 
@@ -56,7 +66,7 @@ func main() {
 
 	host := os.Getenv("HOST")
 	if host == "" {
-		// This demo has no authentication; bind locally unless explicitly overridden.
+		// 本示例未做鉴权；默认仅绑定本地地址。
 		host = "127.0.0.1"
 	}
 
@@ -94,7 +104,7 @@ func main() {
 		log.Fatal("failed to bind agent routes:", err)
 	}
 
-	// Redirect root path to /agent
+	// 将根路径重定向到 /agent
 	h.GET("/", func(ctx context.Context, c *app.RequestContext) {
 		c.Redirect(302, []byte("/agent"))
 	})
@@ -103,7 +113,8 @@ func main() {
 	h.Spin()
 }
 
-// LogMiddleware 记录 HTTP 请求日志
+// LogMiddleware 记录 HTTP 请求日志。
+// 在请求处理前后分别统计时间，输出"方法 路径 状态码 耗时"格式的日志行。
 func LogMiddleware() app.HandlerFunc {
 	return func(ctx context.Context, c *app.RequestContext) {
 		start := time.Now()

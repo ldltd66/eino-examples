@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// 本文件封装了 Ollama 本地模型的创建逻辑。
+// Ollama 是一个本地大语言模型运行框架，需要先安装并启动 Ollama 服务。
+
 package main
 
 import (
@@ -24,6 +27,9 @@ import (
 	"github.com/cloudwego/eino/components/model"
 )
 
+// createOllamaChatModel 创建并返回一个 Ollama 本地聊天模型实例。
+// 默认连接本地 Ollama 服务（localhost:11434），使用 llama2 模型。
+// 返回值实现了 model.ToolCallingChatModel 接口，支持工具调用能力。
 func createOllamaChatModel(ctx context.Context) model.ToolCallingChatModel {
 	chatModel, err := ollama.NewChatModel(ctx, &ollama.ChatModelConfig{
 		BaseURL: "http://localhost:11434", // Ollama 服务地址

@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+// 本包封装 Redis 连接与向量索引初始化能力，
+// 供知识索引与 Agent 检索共用同一套索引定义。
 package redis
 
 import (
@@ -26,17 +28,24 @@ import (
 )
 
 const (
+	// RedisPrefix 是文档在 Redis 中键的前缀。
 	RedisPrefix = "eino:doc:"
-	IndexName   = "vector_index"
+	// IndexName 是向量索引的名称。
+	IndexName = "vector_index"
 
-	ContentField  = "content"
+	// ContentField 文档内容字段名。
+	ContentField = "content"
+	// MetadataField 文档元数据字段名。
 	MetadataField = "metadata"
-	VectorField   = "content_vector"
+	// VectorField 文档向量字段名。
+	VectorField = "content_vector"
+	// DistanceField 检索距离字段名。
 	DistanceField = "distance"
 )
 
 var initOnce sync.Once
 
+// Init 以默认参数（localhost:6379，维度 2048）初始化 Redis 向量索引，全局只执行一次。
 func Init() error {
 	var err error
 	initOnce.Do(func() {
@@ -48,11 +57,15 @@ func Init() error {
 	return err
 }
 
+// Config 配置 Redis 地址与向量维度。
 type Config struct {
 	RedisAddr string
 	Dimension int
 }
 
+// InitRedisIndex 确保 Redis 向量索引存在：先检查 FT.INFO，
+// 索引不存在时用 FT.CREATE 创建（HASH 结构、FLAT 向量、COSINE 度量），
+// 创建后再次验证，保证后续写入与检索可用。
 func InitRedisIndex(ctx context.Context, config *Config) (err error) {
 	if config.Dimension <= 0 {
 		return fmt.Errorf("dimension must be positive")
@@ -86,7 +99,7 @@ func InitRedisIndex(ctx context.Context, config *Config) (err error) {
 		return nil
 	}
 
-	// Create new index
+	// 创建新索引
 	createIndexArgs := []interface{}{
 		"FT.CREATE", indexName,
 		"ON", "HASH",

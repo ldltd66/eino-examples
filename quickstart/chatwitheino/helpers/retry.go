@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+// 本文件提供了模型调用重试相关的辅助函数。
+// 用于处理 429 限流错误的自动重试配置和重试状态检测。
 package helpers
 
 import (
@@ -27,8 +29,8 @@ import (
 	"github.com/cloudwego/eino/adk/prebuilt/deep"
 )
 
-// ApplyMessageModelRetry enables model-call retries for transient rate-limit
-// errors.
+// ApplyMessageModelRetry 为 Agent 配置模型调用的自动重试策略。
+// 最多重试 5 次，仅对 429 / Too Many Requests / qpm limit 等限流错误进行重试。
 func ApplyMessageModelRetry[M adk.MessageType](cfg *deep.TypedConfig[M]) {
 	cfg.ModelRetryConfig = &adk.TypedModelRetryConfig[M]{
 		MaxRetries: 5,
@@ -40,11 +42,13 @@ func ApplyMessageModelRetry[M adk.MessageType](cfg *deep.TypedConfig[M]) {
 	}
 }
 
+// IsModelRetryInProgress 判断错误是否为正在进行的模型重试。
 func IsModelRetryInProgress(err error) bool {
 	var willRetry *adk.WillRetryError
 	return errors.As(err, &willRetry)
 }
 
+// LogModelRetry 如果错误为模型重试错误，则将重试信息写入日志并返回 true。
 func LogModelRetry(w io.Writer, err error) bool {
 	if !IsModelRetryInProgress(err) {
 		return false

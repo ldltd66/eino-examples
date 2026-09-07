@@ -14,7 +14,8 @@
  * limitations under the License.
  */
 
-// smoketest is a standalone CLI that exercises the full pipeline without the browser:
+// smoketest 是一个独立运行的命令行工具，无需浏览器即可测试完整的 Agent 流水线。
+// 用法示例：
 //
 //	go run ./smoketest "what can you do?"
 package main
@@ -102,7 +103,7 @@ func runTyped[M adk.MessageType](ctx context.Context, query string) {
 	fmt.Printf("\n← final content (%d chars):\n%s\n", len(lastContent), lastContent)
 }
 
-// jsonlPrinter writes each A2UI JSONL line to stdout with a human-readable summary.
+// jsonlPrinter 将 A2UI JSONL 行写入标准输出，并附上人类可读的摘要。
 type jsonlPrinter struct {
 	buf []byte
 }

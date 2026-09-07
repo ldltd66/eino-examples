@@ -16,6 +16,9 @@
 
 package tools
 
+// locationAdjacencyMap 定义了乐园 A 各区域之间的步行邻接关系及步行时间（分钟）。
+// key 为出发区域，value 为该区域到各相邻区域的步行时间表。
+// 注意：本数据为单向记录，且仅包含相邻区域，实际步行路线可能需要在图中路径规划。
 var locationAdjacencyMap = map[string]map[string]float64{
 	"奇幻园林": {
 		"幻想世界": 10,
@@ -61,6 +64,7 @@ var locationAdjacencyMap = map[string]map[string]float64{
 	},
 }
 
+// attractions 是乐园 A 的可乘玩游乐设施模拟数据，字段含义见 theme_park.go 的 Activity 结构体。
 var attractions = []Activity{
 	{
 		Name:               "家勒比海贼——沉船宝贝之战",
@@ -196,6 +200,7 @@ var attractions = []Activity{
 	},
 }
 
+// performances 是乐园 A 的表演模拟数据，TimeTable 为当天的开演时间列表。
 var performances = []Activity{
 	{
 		Name:      "风暴在上：库克船长之惊天特技大冒险",
@@ -289,6 +294,7 @@ var performances = []Activity{
 	},
 }
 
+// restaurants 是乐园 A 的餐厅模拟数据。
 var restaurants = []Activity{
 	{
 		Name:      "船长烧烤",

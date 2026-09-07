@@ -22,20 +22,26 @@ import (
 	"strings"
 )
 
-// fake service 模拟的后端服务的 service
+// fakeService 模拟的后端服务的 service
 // 提供 QueryDishes, QueryRestaurants 两个方法.
+// restService 是全局唯一的假服务实例，其数据仓库为内存数据库
 var restService = &fakeService{
 	repo: database,
 }
 
 // fake database.
+// database 是全局唯一的内存数据库，包含两张索引表：
+//   - restaurantByID: 以餐厅 ID 为索引，可直接定位餐厅
+//   - restaurantsByLocation: 以地点为索引，存储该地点的餐厅列表
 var database = &restaurantDatabase{
 	restaurantByID:        make(map[string]restaurantDataItem),
 	restaurantsByLocation: make(map[string][]restaurantDataItem),
 }
 
+// init 在程序启动时初始化内存数据库。
+// 将静态定义的餐厅数据（getData 返回）构建成便于查询的索引结构。
 func init() {
-	// prepare database
+	// prepare database. 准备数据库
 	restData := getData()
 	for location, rests := range restData {
 		for _, rest := range rests {
@@ -46,17 +52,26 @@ func init() {
 }
 
 // ====== fake service ======
+// fakeService 是模拟的后端服务层，封装了对内存数据库的访问逻辑。
 type fakeService struct {
-	repo *restaurantDatabase
+	repo *restaurantDatabase // 底层的内存数据库
 }
 
 // QueryRestaurants 查询一个 location 的餐厅列表.
+// 参数:
+//   - ctx: 上下文
+//   - in: 查询参数，包含地点 location 和返回数量 Topn
+//
+// 返回值:
+//   - out: 符合条件的餐厅列表（已转换为对外暴露的结构）
+//   - err: 错误信息
 func (ft *fakeService) QueryRestaurants(ctx context.Context, in *QueryRestaurantsParam) (out []Restaurant, err error) {
 	rests, err := ft.repo.GetRestaurantsByLocation(ctx, in.Location, in.Topn)
 	if err != nil {
 		return nil, err
 	}
 
+	// 将内部数据结构转换为对外暴露的 Restaurant 结构
 	res := make([]Restaurant, 0, len(rests))
 	for _, rest := range rests {
 		res = append(res, Restaurant{
@@ -71,12 +86,20 @@ func (ft *fakeService) QueryRestaurants(ctx context.Context, in *QueryRestaurant
 }
 
 // QueryDishes 根据餐厅的 id, 查询餐厅的菜品列表.
+// 参数:
+//   - ctx: 上下文
+//   - in: 查询参数，包含餐厅 ID RestaurantID 和返回数量 Topn
+//
+// 返回值:
+//   - res: 符合条件的菜品列表
+//   - err: 错误信息
 func (ft *fakeService) QueryDishes(ctx context.Context, in *QueryDishesParam) (res []Dish, err error) {
 	dishes, err := ft.repo.GetDishesByRestaurant(ctx, in.RestaurantID, in.Topn)
 	if err != nil {
 		return nil, err
 	}
 
+	// 将内部菜品数据结构直接转换为对外暴露的 Dish 结构
 	res = make([]Dish, 0, len(dishes))
 	for _, dish := range dishes {
 		res = append(res, Dish(dish))
@@ -85,6 +108,7 @@ func (ft *fakeService) QueryDishes(ctx context.Context, in *QueryDishesParam) (r
 	return res, nil
 }
 
+// restaurantDishDataItem 是数据库内部存储的菜品数据结构。
 type restaurantDishDataItem struct {
 	Name  string `json:"name"`
 	Desc  string `json:"desc"`
@@ -92,26 +116,42 @@ type restaurantDishDataItem struct {
 	Score int    `json:"score"`
 }
 
+// restaurantDataItem 是数据库内部存储的餐厅数据结构，包含该餐厅的菜品列表。
 type restaurantDataItem struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Desc  string `json:"desc"`
 	Place string `json:"place"`
-	Score int    `json:"score"` // 0 - 10
+	Score int    `json:"score"` // 0 - 10. 餐厅评分
 
 	Dishes []restaurantDishDataItem `json:"dishes"` // 餐厅中的菜
 }
 
+// restaurantDatabase 是内存数据库结构。
+// restaurantByID: id => restaurantDataItem，以 ID 为索引的餐厅表
+// restaurantsByLocation: location => []restaurantDataItem，以地点为索引的餐厅列表
 type restaurantDatabase struct {
 	restaurantByID        map[string]restaurantDataItem   // id => restaurantDataItem
 	restaurantsByLocation map[string][]restaurantDataItem // location => []restaurantDataItem
 }
 
+// GetRestaurantsByLocation 按地点查询餐厅列表，返回 TopN 个结果。
+// 地点匹配采用模糊匹配：只要两个地点名称存在包含关系即认为匹配。
+// 参数:
+//   - ctx: 上下文
+//   - location: 要查询的地点名称
+//   - topn: 返回的餐厅数量上限
+//
+// 返回值:
+//   - []restaurantDataItem: 匹配到的餐厅列表
+//   - error: 未找到匹配地点时返回错误
 func (rd *restaurantDatabase) GetRestaurantsByLocation(ctx context.Context, location string, topn int) ([]restaurantDataItem, error) {
 	for locationName, rests := range rd.restaurantsByLocation {
+		// 模糊匹配：只要一方包含另一方，就认为地点匹配
 		if strings.Contains(locationName, location) || strings.Contains(location, locationName) {
 
 			res := make([]restaurantDataItem, 0, len(rests))
+			// 截取前 topn 个餐厅
 			for i := 0; i < topn && i < len(rests); i++ {
 				res = append(res, rests[i])
 			}
@@ -123,6 +163,15 @@ func (rd *restaurantDatabase) GetRestaurantsByLocation(ctx context.Context, loca
 	return nil, fmt.Errorf("location %s not found", location)
 }
 
+// GetDishesByRestaurant 根据餐厅 ID 查询菜品列表，返回 TopN 个结果。
+// 参数:
+//   - ctx: 上下文
+//   - restaurantID: 餐厅 ID
+//   - topn: 返回的菜品数量上限
+//
+// 返回值:
+//   - []restaurantDishDataItem: 菜品列表
+//   - error: 餐厅不存在时返回错误
 func (rd *restaurantDatabase) GetDishesByRestaurant(ctx context.Context, restaurantID string, topn int) ([]restaurantDishDataItem, error) {
 	rest, ok := rd.restaurantByID[restaurantID]
 	if !ok {
@@ -131,6 +180,7 @@ func (rd *restaurantDatabase) GetDishesByRestaurant(ctx context.Context, restaur
 
 	res := make([]restaurantDishDataItem, 0, len(rest.Dishes))
 
+	// 截取前 topn 个菜品
 	for i := 0; i < topn && i < len(rest.Dishes); i++ {
 		res = append(res, rest.Dishes[i])
 	}
@@ -138,6 +188,9 @@ func (rd *restaurantDatabase) GetDishesByRestaurant(ctx context.Context, restaur
 	return res, nil
 }
 
+// getData 返回静态定义的测试数据。
+// 以地点为键，包含北京和上海两个城市的餐厅及菜品信息。
+// 返回值: map[地点] => 餐厅列表，每个餐厅包含菜品列表
 func getData() map[string][]restaurantDataItem {
 	return map[string][]restaurantDataItem{
 		"北京": {

@@ -25,6 +25,10 @@ import (
 )
 
 // customizeRegister registers customize routers.
+// customizedRegister 注册自定义路由：将 POST /api/chat/stream 绑定到
+// SSE 流式聊天接口 handler.ChatStreamEino。
+// 参数:
+//   - r: Hertz 服务器实例
 func customizedRegister(r *server.Hertz) {
 	r.POST("/api/chat/stream", handler.ChatStreamEino)
 }

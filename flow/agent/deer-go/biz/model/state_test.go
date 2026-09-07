@@ -21,6 +21,8 @@ import (
 	"testing"
 )
 
+// TestState 验证 State 的 MarshalJSON（及其内嵌 Plan）能否正常编码，
+// 并在终端打印编码结果；若编码失败则输出错误原因。
 func TestState(t *testing.T) {
 	state := State{
 		Messages:          nil,

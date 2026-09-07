@@ -14,6 +14,26 @@
  * limitations under the License.
  */
 
+// 本文件演示 eino Workflow 的字段映射能力（场景2：Field Mapping）。
+//
+// 字段映射允许精确控制数据在节点间的流转方式，包括：
+//   - compose.MapFields(srcField, dstField)：单字段映射，将源字段映射到目标字段
+//   - compose.MapFieldPaths(srcPath, dstPath)：路径映射，支持嵌套字段的映射
+//   - compose.ToField(fieldName)：将完整输出映射到目标结构体的某个字段
+//   - compose.FromField(fieldName)：从输入的某个字段提取数据作为节点输入
+//
+// 本示例构建一个统计工作流：
+//   - 输入：包含 Message（消息体）和 SubStr（待统计子串）的 message 结构体
+//   - c1 节点：统计 Message.Content 中 SubStr 出现的次数
+//   - c2 节点：统计 Message.ReasoningContent 中 SubStr 出现的次数
+//   - 输出：包含 "content_count" 和 "reasoning_content_count" 的 map
+//
+// 执行流程：
+//
+//	START ──MapFieldPaths(Message.Content→FullStr)──→ c1(wordCounter) ──ToField("content_count")──→ END
+//	START ──MapFieldPaths(Message.ReasoningContent→FullStr)──→ c2(wordCounter) ──ToField("reasoning_content_count")──→ END
+//	START ──MapFields(SubStr→SubStr)──→ c1
+//	START ──MapFields(SubStr→SubStr)──→ c2
 package main
 
 import (
@@ -30,10 +50,11 @@ import (
 	"github.com/cloudwego/eino-examples/internal/logs"
 )
 
-// demonstrates the field mapping ability of eino workflow.
+// main 演示 Workflow 的字段映射功能。
 func main() {
+	// ========== 初始化 CozeLoop 链路追踪 ==========
 	cozeloopApiToken := os.Getenv("COZELOOP_API_TOKEN")
-	cozeloopWorkspaceID := os.Getenv("COZELOOP_WORKSPACE_ID") // use cozeloop trace, from https://loop.coze.cn/open/docs/cozeloop/go-sdk#4a8c980e
+	cozeloopWorkspaceID := os.Getenv("COZELOOP_WORKSPACE_ID")
 
 	ctx := context.Background()
 	var handlers []callbacks.Handler
@@ -50,68 +71,75 @@ func main() {
 	}
 	callbacks.AppendGlobalHandlers(handlers...)
 
+	// counter 是 wordCounter Lambda 的输入类型
+	// FullStr：待统计的完整字符串
+	// SubStr：要统计出现次数的子串
 	type counter struct {
-		FullStr string // exported because we will do field mapping for this field
-		SubStr  string // exported because we will do field mapping for this field
+		FullStr string // 需要进行字段映射，所以必须导出
+		SubStr  string // 需要进行字段映射，所以必须导出
 	}
 
-	// wordCounter is a lambda function that count occurrences of SubStr within FullStr
+	// wordCounter 统计 SubStr 在 FullStr 中出现的次数
 	wordCounter := func(ctx context.Context, c counter) (int, error) {
 		return strings.Count(c.FullStr, c.SubStr), nil
 	}
 
+	// message 是 Workflow 的输入类型
 	type message struct {
-		*schema.Message        // exported because we will do field mapping for this field
-		SubStr          string // exported because we will do field mapping for this field
+		*schema.Message        // 嵌入消息体（包含 Content 和 ReasoningContent），需要导出
+		SubStr          string // 待统计的子串，需要导出
 	}
 
-	// create a workflow just like a Graph
+	// ========== 创建 Workflow ==========
+	// 泛型参数 [message, map[string]any]：输入 message，输出 map
 	wf := compose.NewWorkflow[message, map[string]any]()
 
-	// add lambda c1 just like in Graph
+	// ========== 节点 c1：统计 Content 中子串出现次数 ==========
 	wf.AddLambdaNode("c1", compose.InvokableLambda(wordCounter)).
-		AddInput(compose.START, // add an input from START, specifying 2 field mappings
-			// map START's SubStr field to lambda c1's SubStr field
+		AddInput(compose.START, // 从 START 连接到 c1，指定两个字段映射：
+			// 1. MapFields：将 START 的 SubStr 字段映射到 c1 的 SubStr 字段
 			compose.MapFields("SubStr", "SubStr"),
-			// map START's Message's Content field to lambda c1's FullStr field
+			// 2. MapFieldPaths：将 START 的嵌套路径 Message.Content 映射到 c1 的 FullStr 字段
 			compose.MapFieldPaths([]string{"Message", "Content"}, []string{"FullStr"}))
 
-	// add lambda c2 just like in Graph
+	// ========== 节点 c2：统计 ReasoningContent 中子串出现次数 ==========
 	wf.AddLambdaNode("c2", compose.InvokableLambda(wordCounter)).
-		AddInput(compose.START, // add an input from START, specifying 2 field mappings
-			// map START's SubStr field to lambda c1's SubStr field
+		AddInput(compose.START,
+			// 同样的 SubStr 映射
 			compose.MapFields("SubStr", "SubStr"),
-			// map START's Message's ReasoningContent field to lambda c1's FullStr field
+			// 不同的映射路径：Message.ReasoningContent → FullStr
 			compose.MapFieldPaths([]string{"Message", "ReasoningContent"}, []string{"FullStr"}))
 
-	wf.End(). // Obtain the compose.END for method chaining
-		// add an input from c1,
-		// mapping full output of c1 to the map key 'content_count'
+	// ========== 连接到 END ==========
+	wf.End().
+		// 将 c1 的完整输出映射到 END 输出的 "content_count" 字段
 		AddInput("c1", compose.ToField("content_count")).
-		// also add an input from c2,
-		// mapping full output of c2 to the map key 'reasoning_content_count'
+		// 将 c2 的完整输出映射到 END 输出的 "reasoning_content_count" 字段
 		AddInput("c2", compose.ToField("reasoning_content_count"))
 
-	// compile the workflow just like compiling a Graph
+	// ========== 编译和调用 ==========
 	run, err := wf.Compile(context.Background())
 	if err != nil {
 		logs.Errorf("workflow compile error: %v", err)
 		return
 	}
 
-	// invoke the workflow just like invoking a Graph
+	// 构造输入：统计 "o" 在 "Hello world!" 和 "I need to say something meaningful" 中的出现次数
 	result, err := run.Invoke(context.Background(), message{
 		Message: &schema.Message{
 			Role:             schema.Assistant,
 			Content:          "Hello world!",
 			ReasoningContent: "I need to say something meaningful",
 		},
-		SubStr: "o", // would like to count the occurrences of 'o'
+		SubStr: "o", // 统计字母 "o" 的出现次数
 	})
 	if err != nil {
 		logs.Errorf("workflow run err: %v", err)
 		return
 	}
 
+	// 预期结果：
+	//   - content_count: 2（"Hello world!" 中有 2 个 "o"）
+	//   - reasoning_content_count: 1（"I need to say something meaningful" 中有 1 个 "o"）
 	logs.Infof("%v", result)
 }

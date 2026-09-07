@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// ch01 是 Eino ADK 入门示例：基础模型调用。
+// 演示了如何创建 ChatModel 并通过流式接口发送用户消息获取回复。
+// 这是最简单的 Agent 使用方式，不涉及工具调用或多轮对话。
 package main
 
 import (

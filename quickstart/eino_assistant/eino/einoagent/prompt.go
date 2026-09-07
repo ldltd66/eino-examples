@@ -56,14 +56,17 @@ var systemPrompt = `
 ==== doc end ====
 `
 
+// ChatTemplateConfig 配置聊天模板的格式与消息模板列表。
 type ChatTemplateConfig struct {
 	FormatType schema.FormatType
 	Templates  []schema.MessagesTemplate
 }
 
-// newChatTemplate component initialization function of node 'ChatTemplate' in graph 'EinoAgent'
+// newChatTemplate 是图 'EinoAgent' 中 'ChatTemplate' 节点的组件初始化函数。
+// 模板包含系统提示词（Eino 专家助手角色设定）、历史对话占位符、
+// 以及用户问题占位符，格式采用 FString；检索到的文档会注入系统提示词中。
 func newChatTemplate(ctx context.Context) (ctp prompt.ChatTemplate, err error) {
-	// TODO Modify component configuration here.
+	// TODO 在此修改组件配置。
 	config := &ChatTemplateConfig{
 		FormatType: schema.FString,
 		Templates: []schema.MessagesTemplate{

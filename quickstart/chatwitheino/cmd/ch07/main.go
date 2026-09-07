@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// ch07 是 Eino ADK 入门示例：中断与恢复（Interrupt/Resume）。
+// 演示了如何在 Agent 执行过程中暂停，等待人工审批后再继续执行。
+// 通过 approvalMiddleware 拦截 execute 工具调用，实现 Human-in-the-loop 模式。
 package main
 
 import (
@@ -57,7 +60,7 @@ func main() {
 
 	ctx := context.Background()
 
-	// Setup CozeLoop tracing (optional)
+	// 可选：配置 CozeLoop 链路追踪
 	cozeloopApiToken := os.Getenv("COZELOOP_API_TOKEN")
 	cozeloopWorkspaceID := os.Getenv("COZELOOP_WORKSPACE_ID")
 	if cozeloopApiToken != "" && cozeloopWorkspaceID != "" {

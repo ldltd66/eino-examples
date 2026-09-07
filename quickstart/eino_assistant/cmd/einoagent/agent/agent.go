@@ -36,12 +36,18 @@ import (
 	"github.com/cloudwego/eino-examples/quickstart/eino_assistant/pkg/mem"
 )
 
+// 本文件实现 Agent 的核心调用逻辑与可观测性配置：
+//   - Init     : 初始化日志回调与全局可观测性回调（APMPlus / Langfuse）
+//   - RunAgent : 构建 Agent 图并流式运行，同时把对话历史持久化到记忆
+//   - LogCallback: 构造输出组件输入输出内容的日志回调处理器
 var memory = mem.GetDefaultMemory()
 
 var cbHandler callbacks.Handler
 
 var once sync.Once
 
+// Init 初始化 Agent 运行所需的回调能力，全局只执行一次。
+// 包括：日志文件回调（供网页端实时查看）、可观测平台回调（按需启用 APMPlus/Langfuse）。
 func Init() error {
 	var err error
 	once.Do(func() {
@@ -59,10 +65,10 @@ func Init() error {
 		if os.Getenv("DEBUG") == "true" {
 			cbConfig.Debug = true
 		}
-		// this is for invoke option of WithCallback
+		// 该回调用于 WithCallback 的调用选项
 		cbHandler = LogCallback(cbConfig)
 
-		// init global callback, for trace and metrics
+		// 初始化全局回调，用于链路追踪与指标上报
 		callbackHandlers := make([]callbacks.Handler, 0)
 		if os.Getenv("APMPLUS_APP_KEY") != "" {
 			region := os.Getenv("APMPLUS_REGION")
@@ -104,6 +110,9 @@ func Init() error {
 	return err
 }
 
+// RunAgent 以单次对话的方式运行 Agent，返回流式结果读取器。
+// 流程：构建 Agent 图 -> 获取历史对话 -> 构造输入 -> 流式调用 ->
+// 拷贝成两条流，一条返回给调用方实时输出，一条在后台协程中汇总保存到记忆。
 func RunAgent(ctx context.Context, id, msg string) (*schema.StreamReader[*schema.Message], error) {
 	runner, err := einoagent.BuildEinoAgent(ctx)
 	if err != nil {
@@ -118,7 +127,7 @@ func RunAgent(ctx context.Context, id, msg string) (*schema.StreamReader[*schema
 		History: conversation.GetMessages(),
 	}
 	if os.Getenv("APMPLUS_APP_KEY") != "" {
-		// set session info for apmplus callback
+		// 为 apmplus 回调设置会话信息
 		ctx = apmplus.SetSession(ctx, apmplus.WithSessionID(id), apmplus.WithUserID("eino-assistant-user"))
 	}
 	sr, err := runner.Stream(ctx, userMessage, compose.WithCallbacks(cbHandler))
@@ -129,21 +138,21 @@ func RunAgent(ctx context.Context, id, msg string) (*schema.StreamReader[*schema
 	srs := sr.Copy(2)
 
 	go func() {
-		// for save to memory
+		// 用于保存到记忆
 		fullMsgs := make([]*schema.Message, 0)
 
 		defer func() {
-			// close stream if you used it
+			// 用完关闭该流
 			srs[1].Close()
 
-			// add user input to history
+			// 将用户输入追加到历史
 			conversation.Append(schema.UserMessage(msg))
 
 			fullMsg, err := schema.ConcatMessages(fullMsgs)
 			if err != nil {
 				fmt.Println("error concatenating messages: ", err.Error())
 			}
-			// add agent response to history
+			// 将 Agent 回复追加到历史
 			conversation.Append(fullMsg)
 		}()
 
@@ -169,12 +178,14 @@ func RunAgent(ctx context.Context, id, msg string) (*schema.StreamReader[*schema
 	return srs[0], nil
 }
 
+// LogCallbackConfig 配置日志回调的行为。
 type LogCallbackConfig struct {
 	Detail bool
 	Debug  bool
 	Writer io.Writer
 }
 
+// LogCallback 构造日志回调处理器：组件 Start 时打印输入，End 时打印结束标记。
 func LogCallback(config *LogCallbackConfig) callbacks.Handler {
 	if config == nil {
 		config = &LogCallbackConfig{

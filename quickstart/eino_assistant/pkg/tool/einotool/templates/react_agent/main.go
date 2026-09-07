@@ -34,6 +34,12 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+// react_agent 是"ReAct 智能体"示例模板。
+// 它将豆包大模型与 DuckDuckGo 网页搜索工具组合成 ReAct Agent，
+// 让模型能自主决定何时搜索、观察结果并继续推理，最终给出带依据的答案。
+// 用法：
+//
+//	go run main.go -model=ep-xxxx -apikey=xxx 'do you know cloudwego, and what is the url of cloudwego? search for me please'
 // usage:
 // go run main.go -model=ep-xxxx -apikey=xxx 'do you know cloudwego, and what is the url of cloudwego? search for me please'
 
@@ -77,6 +83,7 @@ func main() {
 	fmt.Printf("\n\n=== %sFINISHED%s ===\n\n", green, reset)
 }
 
+// NewAgent 构建 ReAct 智能体：模型 + 工具列表绑定到 AgentConfig。
 func NewAgent(ctx context.Context) (*react.Agent, error) {
 	// 初始化模型
 	model, err := PrepareModel(ctx)
@@ -103,6 +110,7 @@ func NewAgent(ctx context.Context) (*react.Agent, error) {
 	return agent, nil
 }
 
+// PrepareModel 创建 ARK 豆包大模型实例。
 func PrepareModel(ctx context.Context) (model.ChatModel, error) {
 	// eg. 使用 ark 豆包大模型, or openai: openai.NewChatModel at github.com/cloudwego/eino-ext/components/model/openai
 	arkModel, err := ark.NewChatModel(ctx, &ark.ChatModelConfig{
@@ -115,6 +123,7 @@ func PrepareModel(ctx context.Context) (model.ChatModel, error) {
 	return arkModel, nil
 }
 
+// PrepareTools 准备 Agent 可用的工具列表（本模板只包含 DuckDuckGo 搜索工具）。
 func PrepareTools(ctx context.Context) ([]tool.BaseTool, error) {
 	ddg, err := duckduckgo.NewTextSearchTool(ctx, &duckduckgo.Config{})
 	if err != nil {
@@ -129,6 +138,7 @@ var (
 	reset = "\033[0m"
 )
 
+// LogCallback 构造一个带颜色输出的回调处理器，方便观察 Agent 各组件执行过程。
 func LogCallback() callbacks.Handler {
 	builder := callbacks.NewHandlerBuilder()
 	builder.OnStartFn(func(ctx context.Context, info *callbacks.RunInfo, input callbacks.CallbackInput) context.Context {

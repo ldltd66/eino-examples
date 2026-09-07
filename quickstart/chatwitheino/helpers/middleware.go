@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// 本文件提供安全工具中间件和流式读取辅助函数。
+// 安全中间件将工具执行的错误转换为可读的错误消息字符串返回给模型，
+// 避免因工具失败导致整个 Agent 管道中断。
 package helpers
 
 import (
@@ -28,9 +31,9 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
-// NewSafeToolMiddleware converts tool errors into error-message strings so that
-// a non-zero exit code or mid-stream failure is returned to the model as a
-// readable tool result instead of aborting the agent pipeline.
+// NewSafeToolMiddleware 创建一个安全工具中间件。
+// 将工具执行错误转换为 [tool error] 前缀的错误消息字符串，使模型能理解并调整策略。
+// 对于 InterruptRerunError（中断重执行错误）则保持原样传递。
 func NewSafeToolMiddleware[M adk.MessageType]() adk.TypedChatModelAgentMiddleware[M] {
 	return &safeToolMiddleware[M]{
 		TypedBaseChatModelAgentMiddleware: &adk.TypedBaseChatModelAgentMiddleware[M]{},
@@ -75,7 +78,7 @@ func (m *safeToolMiddleware[M]) WrapStreamableToolCall(
 	}, nil
 }
 
-// SingleChunkReader returns a StreamReader that emits one string then EOF.
+// SingleChunkReader 创建一个只包含单个字符串的 StreamReader，用于同步工具结果的流式输出。
 func SingleChunkReader(msg string) *schema.StreamReader[string] {
 	r, w := schema.Pipe[string](1)
 	_ = w.Send(msg, nil)
@@ -83,9 +86,8 @@ func SingleChunkReader(msg string) *schema.StreamReader[string] {
 	return r
 }
 
-// safeWrapReader proxies chunks from sr; on a stream error it emits the error
-// as a final chunk instead of propagating it, so the model sees a complete
-// (if error-annotated) tool result rather than a pipeline failure.
+// safeWrapReader 代理流式读取，将流中的错误转换为最后一个错误消息 chunk。
+// 这样模型能看到完整的（虽然包含错误注释的）工具结果，而不是管道中断。
 func safeWrapReader(sr *schema.StreamReader[string]) *schema.StreamReader[string] {
 	r, w := schema.Pipe[string](64)
 	go func() {

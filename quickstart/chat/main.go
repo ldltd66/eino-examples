@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// 本文件是 Eino 基础聊天示例的入口程序。
+// 演示了如何使用 Eino 框架进行基本的 LLM 对话，包括同步生成和流式生成两种方式。
+// 支持 OpenAI 和 Ollama 两种模型提供方，通过环境变量 EINO_CHAT_PROVIDER 切换。
 package main
 
 import (

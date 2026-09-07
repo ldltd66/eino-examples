@@ -28,6 +28,10 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+// newLogHandler 创建一个终端日志回调处理器，用于以彩色文本实时打印 Agent 各组件的运行过程。
+// 监听事件：OnStart（组件开始）、OnEnd（组件结束）、OnStartWithStreamInput（流式输入开始）、
+// OnEndWithStreamOutput（流式输出结束）、OnError（出错）。
+// 返回值: 注册到全局的 callback handler
 func newLogHandler() callbacks.Handler {
 	builder := callbacks.NewHandlerBuilder()
 	builder.
@@ -69,6 +73,11 @@ func newLogHandler() callbacks.Handler {
 	return builder.Build()
 }
 
+// printMessage 将一条消息格式化为便于日志打印的文本（含角色、正文与工具调用详情）。
+// 参数:
+//   - m: 要格式化的消息
+//
+// 返回值: 格式化后的字符串
 func printMessage(m *schema.Message) string {
 	sb := strings.Builder{}
 	sb.WriteString("[")

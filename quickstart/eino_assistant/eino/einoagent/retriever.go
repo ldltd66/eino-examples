@@ -30,9 +30,12 @@ import (
 	"github.com/cloudwego/eino/components/retriever"
 )
 
-// newRetriever component initialization function of node 'RedisRetriever' in graph 'EinoAgent'
+// newRetriever 是图 'EinoAgent' 中 'RedisRetriever' 节点的组件初始化函数。
+// 基于 Redis 向量检索：用用户查询向量与知识库文档向量做余弦相似度匹配，
+// 返回 Top-8 最相关的文档；DocumentConverter 负责从 Redis 哈希字段
+// 还原为 schema.Document，并用 1-distance 换算相似度分数。
 func newRetriever(ctx context.Context) (rtr retriever.Retriever, err error) {
-	// TODO Modify component configuration here.
+	// TODO 在此修改组件配置。
 	redisAddr := os.Getenv("REDIS_ADDR")
 	redisClient := redisCli.NewClient(&redisCli.Options{
 		Addr:     redisAddr,

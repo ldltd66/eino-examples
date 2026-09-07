@@ -14,6 +14,18 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件为"旅行规划代理"构建本地工具 travel_route：
+// 该工具根据目的地、天数与偏好返回一份完整的旅行路线 JSON
+// （包含每日安排、交通建议、餐饮建议、预算、注意事项等），
+// 并声明 next_action=write_final_answer_without_calling_tools_again，提示模型不要再调用工具。
+//
+// 工具通过 utils.InferTool 基于函数签名自动生成输入输出的 JSON Schema；
+// 结构化结果使用 marshalJSON 序列化为 JSON 字符串返回给模型。
+//
+// 依赖关系：
+// - github.com/cloudwego/eino/components/tool: 工具接口
+// - github.com/cloudwego/eino/components/tool/utils: 工具推断辅助
 package main
 
 import (
@@ -24,21 +36,29 @@ import (
 	"github.com/cloudwego/eino/components/tool/utils"
 )
 
+// travelRouteInput 定义 travel_route 工具的输入参数结构。
 type travelRouteInput struct {
-	Destination string `json:"destination" jsonschema_description:"Travel destination."`
-	Days        int    `json:"days" jsonschema_description:"Number of travel days."`
-	Preference  string `json:"preference" jsonschema_description:"Traveler preference, such as relaxed, culture, food, couple, family."`
+	Destination string `json:"destination" jsonschema_description:"Travel destination."`                                                 // 旅行目的地
+	Days        int    `json:"days" jsonschema_description:"Number of travel days."`                                                     // 旅行天数
+	Preference  string `json:"preference" jsonschema_description:"Traveler preference, such as relaxed, culture, food, couple, family."` // 旅行偏好（轻松、文化、美食、情侣、家庭等）
 }
 
+// buildTools 构建旅行规划代理的工具列表（仅 travel_route 一个工具）。
+//
+// 返回值：
+//   - []tool.BaseTool: 工具列表
+//   - error: 工具定义过程中的错误
 func buildTools() ([]tool.BaseTool, error) {
 	route, err := utils.InferTool(
 		travelRouteToolName,
 		"Return one complete travel route. Call at most once per user request.",
 		func(_ context.Context, input *travelRouteInput) (string, error) {
+			// 缺省参数：杭州 / 3 天 / 情侣首次到访的轻松文化美食路线
 			destination := "杭州"
 			days := 3
 			preference := "情侣、第一次到访、轻松文化美食路线"
 			if input != nil {
+				// 使用用户提供的参数覆盖缺省值
 				if input.Destination != "" {
 					destination = input.Destination
 				}
@@ -50,6 +70,7 @@ func buildTools() ([]tool.BaseTool, error) {
 				}
 			}
 
+			// 返回完整路线：每日安排、交通、餐饮、预算、注意事项
 			return marshalJSON(map[string]any{
 				"status":      "complete",
 				"destination": destination,
@@ -142,6 +163,14 @@ func buildTools() ([]tool.BaseTool, error) {
 	return []tool.BaseTool{route}, nil
 }
 
+// marshalJSON 将任意值序列化为紧凑 JSON 字符串；失败时返回错误。
+//
+// 参数：
+//   - v: 待序列化的值
+//
+// 返回值：
+//   - string: JSON 文本
+//   - error: 序列化错误
 func marshalJSON(v any) (string, error) {
 	bs, err := json.Marshal(v)
 	if err != nil {

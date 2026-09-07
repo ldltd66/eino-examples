@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// ch06 是 Eino ADK 入门示例：回调与链路追踪。
+// 集成了 CozeLoop 链路追踪系统，可选地将 Agent 的执行过程上报到 CozeLoop 平台。
+// 适用于生产环境下的问题排查和性能分析。
 package main
 
 import (
@@ -52,8 +55,8 @@ func main() {
 
 	ctx := context.Background()
 
-	// Setup CozeLoop tracing (optional)
-	// Set COZELOOP_API_TOKEN and COZELOOP_WORKSPACE_ID to enable
+	// 可选：配置 CozeLoop 链路追踪
+	// 设置 COZELOOP_API_TOKEN 和 COZELOOP_WORKSPACE_ID 以启用
 	cozeloopApiToken := os.Getenv("COZELOOP_API_TOKEN")
 	cozeloopWorkspaceID := os.Getenv("COZELOOP_WORKSPACE_ID")
 	if cozeloopApiToken != "" && cozeloopWorkspaceID != "" {

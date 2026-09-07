@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// ch09 是 Eino ADK 入门示例：技能文档（Skill）集成。
+// 在 RAG Agent 的基础上，增加了 Skill 中间件，可从文件系统加载技能文档。
+// 技能文档为 Agent 提供领域知识，帮助更准确地回答框架相关问题。
 package main
 
 import (

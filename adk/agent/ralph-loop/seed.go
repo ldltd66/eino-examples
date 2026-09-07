@@ -14,6 +14,19 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件为 Ralph Loop 示例预置一个"带缺陷的 URL 短链接服务"初始工程到内存文件系统，
+// 作为代理需要迭代修复的目标代码库。
+//
+// 预置文件清单（/project 目录）：
+// - store.go：URL 存储层（含 URL 校验缺失、重复检测缺失、Stats 命中数写死 0 等缺陷）
+// - handler.go：HTTP 处理器（含状态码 200/201 错误、未统计命中、错误响应非 JSON 等缺陷）
+// - handler_test.go：表驱动测试（测试用例不足 8 个、未覆盖错误响应等缺陷）
+// - main.go：服务入口（缺少优雅关闭）
+// - README.md：API 文档（缺少错误场景的 curl 示例）
+//
+// 所有缺陷均以 "BUG:" 注释在源码中标明，代理可通过 grep "BUG:" 定位，
+// 修复后需删除对应标记，Ralph Loop 的完成校验器正是检查这些标记是否全部清除。
 package main
 
 import (
@@ -26,6 +39,14 @@ import (
 // seedBuggyProject pre-populates the InMemoryBackend with a URL shortener
 // project that has multiple intentional bugs and missing features.
 // The Ralph Loop agent must iteratively find and fix all issues.
+//
+// 中文说明：
+// 将内置的 5 个源码文件逐一写入内存文件系统；
+// 任何写入失败都会直接终止程序（log.Fatalf）。
+//
+// 参数：
+//   - ctx: 上下文
+//   - backend: 内存文件系统后端，写入目标
 func seedBuggyProject(ctx context.Context, backend *filesystem.InMemoryBackend) {
 	files := map[string]string{
 		"/project/store.go":        storeGo,
@@ -47,6 +68,11 @@ func seedBuggyProject(ctx context.Context, backend *filesystem.InMemoryBackend) 
 // --- Buggy starter files ---
 // Each file has intentional bugs listed in the task prompt.
 
+// storeGo 是带缺陷的存储层源码。
+// 缺陷点：
+// 1. Shorten() 未校验 URL（要求必须含 scheme + host）
+// 2. Shorten() 未检查重复 URL
+// 3. Stats() 未统计命中数，总是返回固定的 0
 const storeGo = `package shortener
 
 import (
@@ -119,6 +145,11 @@ func generateCode() string {
 }
 `
 
+// handlerGo 是带缺陷的 HTTP 处理器源码。
+// 缺陷点：
+// 1. POST /shorten 返回 200 而非 201
+// 2. GET /:code 未递增命中计数器
+// 3. 错误响应为纯文本，应为 JSON {"error":"..."}
 const handlerGo = `package shortener
 
 import (
@@ -203,6 +234,10 @@ func (h *Handler) handleStats(w http.ResponseWriter, r *http.Request) {
 }
 `
 
+// handlerTestGo 是带缺陷的测试源码。
+// 缺陷点：
+// 1. 仅 3 个测试用例（需至少 8 个）
+// 2. 未覆盖错误响应（400、404、409）
 const handlerTestGo = `package shortener
 
 import (
@@ -259,6 +294,9 @@ func TestStatsValid(t *testing.T) {
 }
 `
 
+// mainGo 是带缺陷的服务入口源码。
+// 缺陷点：
+// 1. 缺少优雅关闭（直接调用 http.ListenAndServe）
 const mainGo = `package main
 
 import (
@@ -282,4 +320,7 @@ func main() {
 }
 `
 
+// readmeMd 是带缺陷的 README 文档。
+// 缺陷点：
+// 1. 缺少错误场景（400、404、409）的 curl 示例
 const readmeMd = "# URL Shortener\n\nA simple URL shortener service.\n\n## API\n\n### POST /shorten\n\nShorten a URL.\n\n```bash\ncurl -X POST http://localhost:8080/shorten -H \"Content-Type: application/json\" -d '{\"url\":\"https://example.com\"}'\n```\n\n### GET /:code\n\nRedirect to the original URL.\n\n### GET /stats/:code\n\nGet stats for a shortened URL.\n\n<!-- BUG: Missing curl examples for error cases -->\n"

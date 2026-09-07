@@ -23,6 +23,10 @@ import (
 )
 
 // register registers all routers.
+// register 注册全部路由（当前委托给 customizedRegister 注册自定义路由）。
+// 该函数由 hertz generator 生成，通常不需要手工修改。
+// 参数:
+//   - r: Hertz 服务器实例
 func register(r *server.Hertz) {
 	customizedRegister(r)
 }

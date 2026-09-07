@@ -14,6 +14,20 @@
  * limitations under the License.
  */
 
+// 本文件演示 eino Graph 的基本用法（graph/simple 示例）。
+//
+// 构建一个简单的聊天机器人图：
+//   - prompt 节点：将用户输入格式化为 Chat 模板
+//   - model 节点：调用聊天模型生成回复
+//   - 支持 Invoke 和 Stream 两种调用方式
+//
+// 执行流程：
+//
+//	START → prompt(模板) → model(mockChatModel) → END
+//
+// 本示例使用 TailchatModel 模拟真实的聊天模型，包含：
+//   - Generate：一次性生成完整回复
+//   - Stream：流式生成回复，逐段输出
 package main
 
 import (
@@ -33,14 +47,16 @@ import (
 	"github.com/cloudwego/eino-examples/devops/visualize"
 )
 
+// 定义节点名称常量，便于引用和避免拼写错误
 const (
-	nodeOfModel  = "model"
-	nodeOfPrompt = "prompt"
+	nodeOfModel  = "model"  // 聊天模型节点
+	nodeOfPrompt = "prompt" // 提示词模板节点
 )
 
 func main() {
+	// ========== 初始化 CozeLoop 链路追踪 ==========
 	cozeloopApiToken := os.Getenv("COZELOOP_API_TOKEN")
-	cozeloopWorkspaceID := os.Getenv("COZELOOP_WORKSPACE_ID") // use cozeloop trace, from https://loop.coze.cn/open/docs/cozeloop/go-sdk#4a8c980e
+	cozeloopWorkspaceID := os.Getenv("COZELOOP_WORKSPACE_ID") // CozeLoop 链路追踪配置
 
 	ctx := context.Background()
 	var handlers []callbacks.Handler
@@ -57,19 +73,36 @@ func main() {
 	}
 	callbacks.AppendGlobalHandlers(handlers...)
 
+	// ========== 创建 Graph ==========
+	// 输入类型：map[string]any（包含 position 等占位符变量）
+	// 输出类型：*schema.Message（模型生成的完整回复）
 	g := compose.NewGraph[map[string]any, *schema.Message]()
 
+	// ========== 定义 ChatTemplate 提示词模板 ==========
+	// 使用 FString 格式化模板，{location} 是占位符
+	// 输入 map 中的 location 字段会被替换到模板中
 	pt := prompt.FromMessages(
 		schema.FString,
 		schema.UserMessage("what's the weather in {location}?"),
 	)
 
-	_ = g.AddChatTemplateNode(nodeOfPrompt, pt) // error check can be skipped here because in Compile, we will check the error happened here too
+	// ========== 添加节点 ==========
+	// 添加提示词模板节点（错误检查可以省略，因为 Compile 时会统一检查）
+	_ = g.AddChatTemplateNode(nodeOfPrompt, pt)
+	// 添加聊天模型节点，使用 mockChatModel（模拟实现，不依赖真实 API）
 	_ = g.AddChatModelNode(nodeOfModel, &mockChatModel{}, compose.WithNodeName("ChatModel"))
+
+	// ========== 连接节点 ==========
+	// 建立有向边：START → prompt → model → END
 	_ = g.AddEdge(compose.START, nodeOfPrompt)
 	_ = g.AddEdge(nodeOfPrompt, nodeOfModel)
 	_ = g.AddEdge(nodeOfModel, compose.END)
 
+	// ========== 编译 Graph ==========
+	// 编译选项：
+	//   - WithMaxRunSteps(10)：限制最大执行步骤数，防止死循环
+	//   - WithGraphCompileCallbacks：注册编译期回调，生成 Mermaid 图
+	//   - WithGraphName("SimpleGraph")：设置 Graph 名称，用于调试
 	gen := visualize.NewMermaidGenerator("compose/graph/simple")
 	r, err := g.Compile(ctx,
 		compose.WithMaxRunSteps(10),
@@ -80,8 +113,9 @@ func main() {
 		panic(err)
 	}
 
-	// Mermaid markdown and images are auto-generated in compose/graph/simple
+	// Mermaid markdown 和图片会自动生成到 compose/graph/simple 目录
 
+	// ========== Invoke 调用：一次性获取完整结果 ==========
 	in := map[string]any{"location": "beijing"}
 	ret, err := r.Invoke(ctx, in)
 	if err != nil {
@@ -89,7 +123,7 @@ func main() {
 	}
 	fmt.Println("invoke result: ", ret)
 
-	// stream
+	// ========== Stream 调用：逐段获取流式结果 ==========
 	s, err := r.Stream(ctx, in)
 	if err != nil {
 		panic(err)
@@ -109,13 +143,33 @@ func main() {
 	}
 }
 
+// mockChatModel 是一个模拟的聊天模型，实现了 model.ChatModel 接口。
+// 它不依赖真实的 OpenAI API，而是返回预设的回复内容。
 type mockChatModel struct{}
 
+// Generate 实现一次性生成完整回复的接口。
+//
+// 参数：
+//   - ctx：上下文
+//   - input：输入的消息列表
+//   - opts：模型选项
+//
+// 返回：一个固定的助手消息 "the weather is good"
 func (m *mockChatModel) Generate(ctx context.Context, input []*schema.Message, opts ...model.Option) (*schema.Message, error) {
 	return schema.AssistantMessage("the weather is good", nil), nil
 }
 
+// Stream 实现流式生成回复的接口。
+// 将回复 "the weather is good" 分成两个 chunk 发送：("the weather is", " good")。
+//
+// 参数：
+//   - ctx：上下文
+//   - input：输入的消息列表
+//   - opts：模型选项
+//
+// 返回：一个流式读取器，通过 Recv() 逐段读取生成的内容
 func (m *mockChatModel) Stream(ctx context.Context, input []*schema.Message, opts ...model.Option) (*schema.StreamReader[*schema.Message], error) {
+	// 创建管道：写端 goroutine 发送数据，读端返回给调用方
 	sr, sw := schema.Pipe[*schema.Message](0)
 	go func() {
 		defer sw.Close()
@@ -125,6 +179,7 @@ func (m *mockChatModel) Stream(ctx context.Context, input []*schema.Message, opt
 	return sr, nil
 }
 
+// BindTools 绑定工具（本示例中未使用工具，直接 panic 表示未实现）。
 func (m *mockChatModel) BindTools(tools []*schema.ToolInfo) error {
 	panic("implement me")
 }

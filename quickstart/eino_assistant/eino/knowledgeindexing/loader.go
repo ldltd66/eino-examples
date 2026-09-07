@@ -23,9 +23,10 @@ import (
 	"github.com/cloudwego/eino/components/document"
 )
 
-// newLoader component initialization function of node 'FileLoader' in graph 'KnowledgeIndexing'
+// newLoader 是图 'KnowledgeIndexing' 中 'FileLoader' 节点的组件初始化函数。
+// 使用文件加载器读取本地文件（本例为 Markdown 文档）为 schema.Document 列表。
 func newLoader(ctx context.Context) (ldr document.Loader, err error) {
-	// TODO Modify component configuration here.
+	// TODO 在此修改组件配置。
 	config := &file.FileLoaderConfig{}
 	ldr, err = file.NewFileLoader(ctx, config)
 	if err != nil {

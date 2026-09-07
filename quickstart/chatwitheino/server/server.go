@@ -14,6 +14,10 @@
  * limitations under the License.
  */
 
+// 本文件实现了 chatwitheino 的 HTTP 服务层。
+// 基于 Hertz Web 框架和 ADK TurnLoop 提供完整的 Web 应用：
+// 会话管理、流式对话（SSE）、中断恢复审批、文档上传、全链路追踪。
+// TurnLoop 支持抢占（preempt）和终止（abort）当前轮次的处理。
 package server
 
 import (
@@ -49,47 +53,50 @@ func init() {
 	schema.RegisterName[commontool.ApprovalResult]("chatwitheino_approval_result")
 }
 
-// ChatItem is the item type for TurnLoop. Each user query or approval decision
-// is pushed as a ChatItem.
+// ChatItem 是 TurnLoop 的 item 类型。
+// 每条用户消息或审批决定都以一个 ChatItem 推入循环。
 type ChatItem struct {
-	Query          string                     // user message text (empty for approval items)
-	ApprovalResult *commontool.ApprovalResult // non-nil when this item carries an approval decision
-	InterruptID    string                     // which interrupt this approval resolves
+	Query          string                     // 用户消息文本（审批 item 为空）
+	ApprovalResult *commontool.ApprovalResult // 非空表示该 item 携带审批决定
+	InterruptID    string                     // 本条审批决定要恢复的中断 ID
 }
 
-// errInterrupted is returned by OnAgentEvents when the agent is interrupted
-// for approval. The TurnLoop exits with this as ExitReason.
+// errInterrupted 由 OnAgentEvents 在 Agent 需要人工审批被中断时返回，
+// TurnLoop 会以它作为 ExitReason 退出。
 var errInterrupted = errors.New("agent interrupted for approval")
 
-// Config holds all dependencies for the HTTP server.
+// Config 持有 HTTP 服务器的全部依赖。
 type Config[M adk.MessageType] struct {
 	Agent           adk.TypedAgent[M]
 	CheckPointStore adk.CheckPointStore
 	Store           *mem.Store[M]
 	WorkspaceDir    string
-	ProjectRoot     string // root of the codebase the agent can explore
-	ExamplesDir     string // root of the eino-examples repo (for example searches)
+	ProjectRoot     string // 允许 Agent 探索的代码库根目录
+	ExamplesDir     string // eino-examples 仓库根目录（供示例搜索）
 	Port            string
 }
 
-// Server wraps a Hertz HTTP server with the chat-with-doc routes.
+// Server 用聊天路由包装 Hertz HTTP 服务器。
 type Server[M adk.MessageType] struct {
 	cfg        Config[M]
 	turnStates sync.Map // sessionID → *sessionTurnState
 }
 
-// New creates a Server from the given config.
+// New 根据配置创建 Server 实例，并使用带删除标记的 CheckPointStore 包装器。
 func New[M adk.MessageType](cfg Config[M]) *Server[M] {
 	cfg.CheckPointStore = withDeleteCheckpointStore(cfg.CheckPointStore)
 	return &Server[M]{cfg: cfg}
 }
 
+// deleteCheckpointStore 是支持删除操作的检查点存储包装器。
 type deleteCheckpointStore struct {
 	mu         sync.Mutex
 	inner      adk.CheckPointStore
 	tombstones map[string]struct{}
 }
 
+// withDeleteCheckpointStore 包装 CheckPointStore，
+// 使 Delete 操作在底层存储不支持删除时也能生效（通过 tombstone 标记）。
 func withDeleteCheckpointStore(store adk.CheckPointStore) adk.CheckPointStore {
 	if store == nil {
 		return nil
@@ -100,6 +107,7 @@ func withDeleteCheckpointStore(store adk.CheckPointStore) adk.CheckPointStore {
 	}
 }
 
+// Get 读取检查点；已删除的检查点视为不存在。
 func (s *deleteCheckpointStore) Get(ctx context.Context, checkPointID string) ([]byte, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -109,6 +117,7 @@ func (s *deleteCheckpointStore) Get(ctx context.Context, checkPointID string) ([
 	return s.inner.Get(ctx, checkPointID)
 }
 
+// Set 写入检查点并清除其删除标记。
 func (s *deleteCheckpointStore) Set(ctx context.Context, checkPointID string, checkPoint []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -116,6 +125,7 @@ func (s *deleteCheckpointStore) Set(ctx context.Context, checkPointID string, ch
 	return s.inner.Set(ctx, checkPointID, checkPoint)
 }
 
+// Delete 删除检查点：底层支持删除则直接删除，否则使用 tombstone 标记屏蔽。
 func (s *deleteCheckpointStore) Delete(ctx context.Context, checkPointID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -126,42 +136,41 @@ func (s *deleteCheckpointStore) Delete(ctx context.Context, checkPointID string)
 	return nil
 }
 
-// iterEnvelope carries the event iterator from OnAgentEvents to the HTTP handler.
-// The done channel is included so the handler always sends results back to the
-// correct OnAgentEvents invocation, even if a preempt replaces the session channels.
+// iterEnvelope 把事件迭代器从 OnAgentEvents 传递给 HTTP 处理器。
+// 带 done 通道可以保证即使抢占替换了会话通道，处理器也总能
+// 把结果送回正确的 OnAgentEvents 调用。
 type iterEnvelope[M adk.MessageType] struct {
 	events  *adk.AsyncIterator[*adk.TypedAgentEvent[M]]
 	history []M
 	done    chan iterResult[M]
 }
 
-// iterResult carries the outcome from the HTTP handler back to OnAgentEvents.
+// iterResult 承载 HTTP 处理器返回给 OnAgentEvents 的处理结果。
 type iterResult[M adk.MessageType] struct {
 	lastContent   string
-	intermediates []M // tool call + tool result messages to persist
+	intermediates []M // 需要持久化的工具调用 + 工具结果消息
 	interruptID   string
 	msgIdx        int
 	err           error
 }
 
-// sessionTurnState holds the TurnLoop and event bridge channels for a session.
+// sessionTurnState 保存单个会话的 TurnLoop 与事件桥接通道。
 type sessionTurnState[M adk.MessageType] struct {
 	mu          sync.Mutex
 	loop        *adk.TurnLoop[*ChatItem, M]
-	iterReady   chan iterEnvelope[M] // OnAgentEvents → HTTP handler
-	iterDone    chan iterResult[M]   // HTTP handler → OnAgentEvents
-	handlerDone chan struct{}        // closed to tell a prev handler to bail on preempt
+	iterReady   chan iterEnvelope[M] // OnAgentEvents → HTTP 处理器
+	iterDone    chan iterResult[M]   // HTTP 处理器 → OnAgentEvents
+	handlerDone chan struct{}        // 关闭以通知之前的处理器在抢占时退出
 }
 
+// getTurnState 获取会话的 turn 状态，不存在时自动创建。
 func (s *Server[M]) getTurnState(sessionID string) *sessionTurnState[M] {
 	val, _ := s.turnStates.LoadOrStore(sessionID, &sessionTurnState[M]{})
 	return val.(*sessionTurnState[M])
 }
 
-// startLoopCleanup spawns a goroutine that waits for the loop to exit
-// (e.g. due to an error or all items consumed) and nils out ts.loop so
-// the next handleChat creates a fresh loop instead of trying to preempt
-// a dead one.
+// startLoopCleanup 启动一个后台协程等待循环退出（因错误或 item 耗尽），
+// 并把 ts.loop 置空，使下一次 handleChat 创建新循环而不是尝试抢占已死的循环。
 func (s *Server[M]) startLoopCleanup(ts *sessionTurnState[M], loop *adk.TurnLoop[*ChatItem, M], sessionID string) {
 	go func() {
 		result := loop.Wait()
@@ -178,11 +187,11 @@ func (s *Server[M]) startLoopCleanup(ts *sessionTurnState[M], loop *adk.TurnLoop
 	}()
 }
 
-// Spin starts the HTTP server (blocking).
+// Spin 启动 HTTP 服务（阻塞），注册全部路由处理器。
 func (s *Server[M]) Spin() {
 	host := os.Getenv("HOST")
 	if host == "" {
-		// The Web quickstart has no authentication; keep it local by default.
+		// Web 快速开始示例没有鉴权；默认仅绑定本地地址。
 		host = "127.0.0.1"
 	}
 	h := hserver.Default(hserver.WithHostPorts(host + ":" + s.cfg.Port))
@@ -219,7 +228,7 @@ func (s *Server[M]) Spin() {
 
 	h.DELETE("/sessions/:id", func(ctx context.Context, c *app.RequestContext) {
 		id := c.Param("id")
-		// Stop any running loop for this session.
+		// 停止该会话正在运行的循环。
 		ts := s.getTurnState(id)
 		ts.mu.Lock()
 		if ts.loop != nil {
@@ -283,8 +292,9 @@ func (s *Server[M]) handleRender(_ context.Context, c *app.RequestContext) {
 	c.Data(consts.StatusOK, "application/x-ndjson", buf.Bytes())
 }
 
-// handleChat handles a new chat message. It creates or reuses a TurnLoop for the session.
-// If a loop is already running (busy), it pushes with preempt to cancel the current turn.
+// handleChat 处理新的聊天消息。
+// 为会话创建或复用 TurnLoop，若已有循环在运行则通过 preempt 抢占取消当前轮次。
+// 用户消息由 GenInput 回调持久化（不在此处），以保证会话历史顺序的正确性。
 func (s *Server[M]) handleChat(ctx context.Context, c *app.RequestContext) {
 	id := c.Param("id")
 
@@ -307,18 +317,17 @@ func (s *Server[M]) handleChat(ctx context.Context, c *app.RequestContext) {
 
 	ts := s.getTurnState(id)
 
-	// Each handler gets its own local iterReady channel reference and a
-	// handlerDone channel. This avoids races when multiple preempts replace
-	// the channels on ts concurrently.
+	// 每个处理器持有自己的本地 iterReady 通道引用和 handlerDone 通道，
+	// 避免多次抢占并发替换 ts 上的通道时产生竞态。
 	var localIterReady chan iterEnvelope[M]
 	var localHandlerDone chan struct{}
 
 	ts.mu.Lock()
 	if ts.loop != nil {
-		// Loop exists — try to push with preempt (AfterToolCalls).
+		// 循环存在——尝试以抢占方式（AfterToolCalls 安全点）推送。
 		loop := ts.loop
 		log.Printf("[chat] session=%s preempting current turn", id)
-		// Signal any previous handler waiting on iterReady to bail.
+		// 通知正在 iterReady 上等待的旧处理器退出。
 		if ts.handlerDone != nil {
 			close(ts.handlerDone)
 		}
@@ -330,7 +339,7 @@ func (s *Server[M]) handleChat(ctx context.Context, c *app.RequestContext) {
 		ts.mu.Unlock()
 		ok, _ := loop.Push(item, adk.WithPreempt[*ChatItem, M](adk.AfterToolCalls))
 		if !ok {
-			// Loop already stopped (e.g. error on previous turn) — create new one.
+			// 循环已停止（例如上一轮出错）——新建一个循环。
 			log.Printf("[chat] session=%s loop was dead, creating new loop", id)
 			ts.mu.Lock()
 			loop = s.newLoop(sess, id, false)
@@ -346,7 +355,7 @@ func (s *Server[M]) handleChat(ctx context.Context, c *app.RequestContext) {
 			s.startLoopCleanup(ts, loop, id)
 		}
 	} else {
-		// No loop — create a new one.
+		// 当前无循环——新建一个。
 		loop := s.newLoop(sess, id, false)
 		ts.loop = loop
 		ts.iterReady = make(chan iterEnvelope[M], 1)
@@ -360,14 +369,12 @@ func (s *Server[M]) handleChat(ctx context.Context, c *app.RequestContext) {
 		s.startLoopCleanup(ts, loop, id)
 	}
 
-	// User message is persisted in GenInput (not here) to guarantee correct
-	// session history ordering: the preempted turn's intermediates are persisted
-	// by OnAgentEvents before GenInput fires for the new turn.
+	// 用户消息在 GenInput 中持久化（此处不落库），以保证会话历史顺序正确：
+	// 被抢占轮次的中间消息会在新一代入之前由 OnAgentEvents 完成持久化。
 
-	// Open SSE stream and start keepalives BEFORE waiting for the iterator.
-	// During a preempt the old turn may take tens of seconds to drain; if we
-	// don't write anything the browser/TCP stack may consider the connection
-	// dead, causing all subsequent writes to fail silently.
+	// 在等待迭代器之前先打开 SSE 流并启动心跳。
+	// 抢占期间旧轮次可能需要数十秒才能排空，若一直不写数据，
+	// 浏览器/TCP 栈可能判定连接已死，导致后续写入全部静默失败。
 	stream := sse.NewStream(c)
 	defer func() { _ = c.Flush() }()
 
@@ -385,21 +392,20 @@ func (s *Server[M]) handleChat(ctx context.Context, c *app.RequestContext) {
 		}
 	}()
 
-	// Wait for OnAgentEvents to send us the iterator. Use local channel
-	// references so a concurrent preempt replacing ts.iterReady doesn't
-	// orphan us on a stale channel.
+	// 等待 OnAgentEvents 把迭代器送过来。使用本地通道引用，
+	// 这样并发抢占替换 ts.iterReady 不会让我们卡在过期通道上。
 	var envelope iterEnvelope[M]
 	select {
 	case envelope = <-localIterReady:
 	case <-localHandlerDone:
-		// Another preempt took over — our turn was superseded.
+		// 被更新的抢占取代——本轮已被顶替。
 		close(kaStop)
 		log.Printf("[chat] session=%s handler superseded by newer preempt", id)
 		_ = stream.Publish(&sse.Event{Data: []byte(`{"event":"preempted"}`)})
 		return
 	case <-time.After(60 * time.Second):
 		close(kaStop)
-		// Stream is already open; send an error event instead of JSON.
+		// 流已打开；改用错误事件而非 JSON 响应体。
 		_ = stream.Publish(&sse.Event{Data: []byte(`{"error":"agent did not start in time"}`)})
 		return
 	}
@@ -409,7 +415,7 @@ func (s *Server[M]) handleChat(ctx context.Context, c *app.RequestContext) {
 	)
 	close(kaStop)
 
-	// Send result back to the SAME OnAgentEvents that sent us this envelope.
+	// 把结果送回给当前这封 envelope 对应的同一个 OnAgentEvents。
 	envelope.done <- iterResult[M]{
 		lastContent:   lastContent,
 		intermediates: intermediates,
@@ -427,8 +433,8 @@ func (s *Server[M]) handleChat(ctx context.Context, c *app.RequestContext) {
 	}
 }
 
-// handleApprove resumes an interrupted agent run with the user's approval decision.
-// Creates a new TurnLoop with checkpoint/resume to continue from the interrupt.
+// handleApprove 使用用户的审批决策恢复被中断的 Agent 运行。
+// 创建一个带检查点/恢复的新 TurnLoop，从中断点继续执行。
 func (s *Server[M]) handleApprove(ctx context.Context, c *app.RequestContext) {
 	id := c.Param("id")
 
@@ -457,19 +463,19 @@ func (s *Server[M]) handleApprove(ctx context.Context, c *app.RequestContext) {
 	}
 	result := &commontool.ApprovalResult{Approved: req.Approved, DisapproveReason: reason}
 
-	// Clear the pending interrupt so a double-approve returns 400.
+	// 清除待审批中断，避免重复审批返回 400。
 	sess.SetPendingInterruptID("")
 
 	log.Printf("[approve] session=%s interruptID=%s approved=%v", id, interruptID, req.Approved)
 
-	// Create a new loop with checkpoint resume.
+	// 创建带检查点恢复功能的新循环。
 	ts := s.getTurnState(id)
 	ts.mu.Lock()
-	// Clear any old loop.
+	// 清理旧循环。
 	if ts.loop != nil {
 		ts.loop.Stop(adk.WithImmediate())
 	}
-	// Signal any previous handler to bail.
+	// 通知旧处理器退出。
 	if ts.handlerDone != nil {
 		close(ts.handlerDone)
 	}
@@ -482,7 +488,7 @@ func (s *Server[M]) handleApprove(ctx context.Context, c *app.RequestContext) {
 	localHandlerDone := ts.handlerDone
 	ts.mu.Unlock()
 
-	// Push the approval item before starting.
+	// 启动前推入审批 item。
 	loop.Push(&ChatItem{
 		ApprovalResult: result,
 		InterruptID:    interruptID,
@@ -490,7 +496,7 @@ func (s *Server[M]) handleApprove(ctx context.Context, c *app.RequestContext) {
 	loop.Run(context.Background())
 	s.startLoopCleanup(ts, loop, id)
 
-	// Open SSE stream and start keepalives before waiting.
+	// 等待迭代器前先打开 SSE 流并启动心跳。
 	stream := sse.NewStream(c)
 	defer func() { _ = c.Flush() }()
 
@@ -508,7 +514,7 @@ func (s *Server[M]) handleApprove(ctx context.Context, c *app.RequestContext) {
 		}
 	}()
 
-	// Wait for OnAgentEvents to send us the iterator.
+	// 等待 OnAgentEvents 把迭代器送过来。
 	var envelope iterEnvelope[M]
 	select {
 	case envelope = <-localIterReady:
@@ -522,14 +528,14 @@ func (s *Server[M]) handleApprove(ctx context.Context, c *app.RequestContext) {
 		_ = stream.Publish(&sse.Event{Data: []byte(`{"error":"agent did not start in time"}`)})
 		return
 	}
-	_ = envelope.history // not used for StreamContinue
+	_ = envelope.history // StreamContinue 不使用
 
 	lastContent, newInterruptID, finalMsgIdx, streamErr := a2ui.StreamContinue(
 		&sseLineWriter{stream: stream}, id, sess.GetMsgIdx(), envelope.events,
 	)
 	close(kaStop)
 
-	// Send result back to the SAME OnAgentEvents that sent us this envelope.
+	// 把结果送回给当前这封 envelope 对应的同一个 OnAgentEvents。
 	envelope.done <- iterResult[M]{
 		lastContent: lastContent,
 		interruptID: newInterruptID,
@@ -546,7 +552,7 @@ func (s *Server[M]) handleApprove(ctx context.Context, c *app.RequestContext) {
 	}
 }
 
-// handleAbort immediately stops the current TurnLoop for a session.
+// handleAbort 立即停止会话的当前 TurnLoop。
 func (s *Server[M]) handleAbort(_ context.Context, c *app.RequestContext) {
 	id := c.Param("id")
 
@@ -569,9 +575,8 @@ func (s *Server[M]) handleAbort(_ context.Context, c *app.RequestContext) {
 	c.JSON(consts.StatusOK, map[string]string{"status": "aborted"})
 }
 
-// newLoop creates a new TurnLoop for the session. Every loop uses the checkpoint
-// store when one is configured so the first /chat interrupt can be persisted
-// and the later /approve loop can resume it.
+// newLoop 为会话创建一个新的 TurnLoop。
+// 配置了检查点存储时，首个 /chat 的中断会被持久化，后续 /approve 循环可从中断点恢复。
 func (s *Server[M]) newLoop(sess *mem.Session[M], sessionID string, withResume bool) *adk.TurnLoop[*ChatItem, M] {
 	_ = withResume
 	cfg := adk.TurnLoopConfig[*ChatItem, M]{
@@ -587,11 +592,11 @@ func (s *Server[M]) newLoop(sess *mem.Session[M], sessionID string, withResume b
 	return adk.NewTurnLoop(cfg)
 }
 
-// makeGenInput returns the GenInput callback. It builds agent messages from
-// session history + workspace context.
+// makeGenInput 返回 GenInput 回调，根据会话历史和工作区上下文构建 Agent 输入。
+// 仅消费首个携带用户消息的 item，用户消息在此处持久化（官方顺序保证）。
 func (s *Server[M]) makeGenInput(sess *mem.Session[M], sessionID string) func(ctx context.Context, loop *adk.TurnLoop[*ChatItem, M], items []*ChatItem) (*adk.GenInputResult[*ChatItem, M], error) {
 	return func(ctx context.Context, loop *adk.TurnLoop[*ChatItem, M], items []*ChatItem) (*adk.GenInputResult[*ChatItem, M], error) {
-		// Find the first item with a query.
+		// 找出第一个携带查询文本的 item。
 		var consumed []*ChatItem
 		var remaining []*ChatItem
 		var queryItem *ChatItem
@@ -604,7 +609,7 @@ func (s *Server[M]) makeGenInput(sess *mem.Session[M], sessionID string) func(ct
 			}
 		}
 		if queryItem == nil {
-			// No query items — stop the loop.
+			// 没有查询 item——停止循环。
 			loop.Stop(adk.WithStopCause("no query items"))
 			return &adk.GenInputResult[*ChatItem, M]{
 				Input:     &adk.TypedAgentInput[M]{Messages: []M{msgops.NewUser[M]("done")}},
@@ -612,9 +617,8 @@ func (s *Server[M]) makeGenInput(sess *mem.Session[M], sessionID string) func(ct
 			}, nil
 		}
 
-		// Persist the user message NOW — GenInput fires only after any previous
-		// turn's OnAgentEvents has finished persisting its intermediates, so the
-		// session history order is guaranteed correct.
+		// 立即持久化用户消息——GenInput 只会在上一轮的 OnAgentEvents
+		// 完成其中间消息持久化之后触发，因此会话历史的顺序得到保证。
 		userMsg := msgops.NewUser[M](queryItem.Query)
 		if appendErr := sess.Append(userMsg); appendErr != nil {
 			log.Printf("warn: failed to persist user message: %v", appendErr)
@@ -636,39 +640,38 @@ func (s *Server[M]) makeGenInput(sess *mem.Session[M], sessionID string) func(ct
 	}
 }
 
-// makePrepareAgent returns the PrepareAgent callback — returns the same agent.
+// makePrepareAgent 返回 PrepareAgent 回调，始终返回相同的 Agent 实例。
 func (s *Server[M]) makePrepareAgent() func(ctx context.Context, loop *adk.TurnLoop[*ChatItem, M], consumed []*ChatItem) (adk.TypedAgent[M], error) {
 	return func(ctx context.Context, loop *adk.TurnLoop[*ChatItem, M], consumed []*ChatItem) (adk.TypedAgent[M], error) {
 		return s.cfg.Agent, nil
 	}
 }
 
-// makeOnAgentEvents returns the OnAgentEvents callback — the bridge between
-// the TurnLoop and the HTTP handler.
+// makeOnAgentEvents 返回 OnAgentEvents 回调，作为 TurnLoop 和 HTTP 处理器之间的桥梁。
+// 将事件迭代器发送给 HTTP 处理器，并在其完成后持久化中间消息。
 func (s *Server[M]) makeOnAgentEvents(sess *mem.Session[M], sessionID string) func(ctx context.Context, tc *adk.TurnContext[*ChatItem, M], events *adk.AsyncIterator[*adk.TypedAgentEvent[M]]) error {
 	return func(ctx context.Context, tc *adk.TurnContext[*ChatItem, M], events *adk.AsyncIterator[*adk.TypedAgentEvent[M]]) error {
 		ts := s.getTurnState(sessionID)
 
 		history := sess.GetMessages()
 
-		// Snapshot bridge channels under lock to avoid races with handleChat
-		// which may recreate them for a preempt.
+		// 在锁内快照桥接通道，避免与 handleChat 为抢占重建通道发生竞态。
 		ts.mu.Lock()
 		ready := ts.iterReady
 		done := ts.iterDone
 		ts.mu.Unlock()
 
-		// Send the iterator to the HTTP handler. Include the done channel
-		// so the handler replies to THIS invocation, not a future one.
+		// 把迭代器发送给 HTTP 处理器。携带 done 通道，
+		// 使处理器回复的是本次调用，而不是未来的某次调用。
 		select {
 		case ready <- iterEnvelope[M]{events: events, history: history, done: done}:
 		case <-ctx.Done():
 			return ctx.Err()
 		}
 
-		// Wait for the HTTP handler to finish draining. Also select on ctx.Done
-		// to avoid hanging when a preempt supersedes the handler — in that case
-		// the old handler bails via handlerDone and nobody sends to our done channel.
+		// 等待 HTTP 处理器完成消费；同时 select 上 ctx.Done，
+		// 避免在一次抢占取代当前处理器时挂死——旧处理器会经由 handlerDone
+		// 退出，不会有人再向我们的 done 通道发送数据。
 		var result iterResult[M]
 		select {
 		case result = <-done:
@@ -676,9 +679,8 @@ func (s *Server[M]) makeOnAgentEvents(sess *mem.Session[M], sessionID string) fu
 			return ctx.Err()
 		}
 
-		// Persist all intermediate messages (assistant text+tool calls, tool results).
-		// The intermediates already include the final assistant text message if any,
-		// so we don't need to persist lastContent separately.
+		// 持久化全部中间消息（助手文本+工具调用、工具结果）。
+		// 中间消息已包含最终的助手文本消息（若有），无需再单独保存 lastContent。
 		for _, msg := range result.intermediates {
 			if appendErr := sess.Append(msg); appendErr != nil {
 				log.Printf("warn: failed to persist intermediate message: %v", appendErr)
@@ -693,10 +695,11 @@ func (s *Server[M]) makeOnAgentEvents(sess *mem.Session[M], sessionID string) fu
 	}
 }
 
-// makeGenResume returns the GenResume callback for interrupt/resume.
+// makeGenResume 返回 GenResume 回调，处理中断/恢复时的审批 item。
+// 从 newItems 中查找审批 item，将其作为恢复目标传入 ResumeParams。
 func (s *Server[M]) makeGenResume() func(ctx context.Context, loop *adk.TurnLoop[*ChatItem, M], canceledItems, unhandledItems, newItems []*ChatItem) (*adk.GenResumeResult[*ChatItem, M], error) {
 	return func(ctx context.Context, loop *adk.TurnLoop[*ChatItem, M], canceledItems, unhandledItems, newItems []*ChatItem) (*adk.GenResumeResult[*ChatItem, M], error) {
-		// Find the approval item in newItems.
+		// 在 newItems 中查找审批 item。
 		var approvalItem *ChatItem
 		for _, item := range newItems {
 			if item.ApprovalResult != nil {
@@ -718,8 +721,8 @@ func (s *Server[M]) makeGenResume() func(ctx context.Context, loop *adk.TurnLoop
 	}
 }
 
-// buildRunMessages prepends a context message so the agent knows about the
-// project root and the session workspace. This message is never stored in history.
+// buildRunMessages 在消息前插入一条上下文消息，告知 Agent 项目根目录和会话工作区信息。
+// 该消息不会存储在历史记录中。
 func (s *Server[M]) buildRunMessages(sessionID string, history []M) []M {
 	var lines []string
 	lines = append(lines, "[Context]")
@@ -791,6 +794,7 @@ func (s *Server[M]) buildRunMessages(sessionID string, history []M) []M {
 	return runMessages
 }
 
+// handleUpload 处理文件上传到会话工作区。
 func (s *Server[M]) handleUpload(ctx context.Context, c *app.RequestContext) {
 	id := c.Param("id")
 
@@ -822,8 +826,8 @@ func (s *Server[M]) handleUpload(ctx context.Context, c *app.RequestContext) {
 	})
 }
 
-// sseLineWriter implements io.Writer, buffering until a newline is found,
-// then publishing each complete line as an SSE event (without the trailing newline).
+// sseLineWriter 实现 io.Writer 接口，缓冲数据直到遇到换行符。
+// 每个完整的行以 SSE 事件方式发布（不含尾随换行符）。
 type sseLineWriter struct {
 	stream *sse.Stream
 	buf    []byte

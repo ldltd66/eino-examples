@@ -30,6 +30,12 @@
  * limitations under the License.
  */
 
+// http_agent 的交互式命令行客户端模板。
+// 它模拟用户在标准输入中输入问题，通过 HTTP 请求调用服务端 /chat 接口
+// （默认 http://127.0.0.1:8888/chat），并解析 SSE 流实时打印回答。
+// 用法：
+//
+//	go run client/main.go [-id 会话ID]
 package main
 
 import (
@@ -72,6 +78,8 @@ func main() {
 	}
 }
 
+// sendMessage 携带会话 ID 与消息调用 /chat 接口，
+// 逐行读取 SSE 响应并打印 data: 前缀之后的内容。
 func sendMessage(id, message string) {
 	baseURL := "http://127.0.0.1:8888/chat"
 	params := url.Values{}

@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// ch05 是 Eino ADK 入门示例：中间件与重试。
+// 在工具调用 Agent 的基础上，增加了安全工具中间件和模型调用重试机制。
+// 安全中间件将工具执行错误转换为可读消息返回给模型；重试机制处理 429 限流错误。
 package main
 
 import (

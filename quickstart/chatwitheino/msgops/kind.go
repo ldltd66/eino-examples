@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// 本文件定义了消息类型枚举（Kind）和相关辅助函数。
+// chatwitheino 支持两种消息表示：Message（传统 ChatCompletion 格式）和 AgenticMessage（Responses API 格式）。
+// 通过 MESSAGE_KIND 环境变量切换，默认使用 AgenticMessage。
 package msgops
 
 import (
@@ -25,7 +28,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
-// Kind identifies the message representation used by a chatwitheino run.
+// Kind 标识 chatwitheino 运行使用的消息表示形式。
 type Kind string
 
 const (
@@ -33,8 +36,8 @@ const (
 	KindAgentic Kind = "agentic"
 )
 
-// KindFromEnv reads MESSAGE_KIND. AgenticMessage is the default representation;
-// set MESSAGE_KIND=message only when explicitly exercising the legacy path.
+// KindFromEnv 从环境变量 MESSAGE_KIND 读取消息类型。
+// 默认返回 KindAgentic，仅在显式设置 MESSAGE_KIND=message 时返回 KindMessage。
 func KindFromEnv() Kind {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("MESSAGE_KIND"))) {
 	case string(KindAgentic), "agenticmessage", "agentic_message":
@@ -46,7 +49,7 @@ func KindFromEnv() Kind {
 	}
 }
 
-// KindOf returns the message kind represented by M.
+// KindOf 通过泛型类型参数 M 判断其对应的消息类型。
 func KindOf[M adk.MessageType]() Kind {
 	var zero M
 	switch any(zero).(type) {
@@ -57,7 +60,7 @@ func KindOf[M adk.MessageType]() Kind {
 	}
 }
 
-// DefaultSessionDir returns the default session directory for the current kind.
+// DefaultSessionDir 返回当前消息类型对应的默认会话存储目录。
 func DefaultSessionDir(kind Kind) string {
 	if kind == KindAgentic {
 		if dir := strings.TrimSpace(os.Getenv("SESSION_DIR_AGENTIC")); dir != "" {
@@ -71,7 +74,7 @@ func DefaultSessionDir(kind Kind) string {
 	return "./data/sessions"
 }
 
-// ValidateKind rejects files written for a different message representation.
+// ValidateKind 校验存储的会话文件是否与当前消息类型匹配。
 func ValidateKind(stored, target Kind, legacyMessageOK bool) error {
 	if stored == "" && target == KindMessage && legacyMessageOK {
 		return nil

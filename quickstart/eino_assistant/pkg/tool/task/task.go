@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// 本包实现"任务管理"工具，作为 Agent 可调用的一个 BaseTool。
+// 支持五种动作：add（新增）、get（查询详情）、update（更新）、delete（删除）、list（列表）。
+// 任务数据通过 Storage 落盘到本地 JSONL 文件。
 package task
 
 import (
@@ -25,6 +28,7 @@ import (
 	"github.com/google/uuid"
 )
 
+// Action 表示任务操作动作类型。
 type Action string
 
 const (
@@ -35,6 +39,7 @@ const (
 	ActionList   Action = "list"
 )
 
+// Task 表示一条待办任务。
 type Task struct {
 	ID        string `json:"id" jsonschema_description:"id of the task"`
 	Title     string `json:"title" jsonschema_description:"title of the task"`
@@ -46,18 +51,21 @@ type Task struct {
 	CreatedAt string `json:"created_at" jsonschema_description:"created time of the task"`
 }
 
+// TaskRequest 是工具请求结构，包含要执行的动作及相应参数。
 type TaskRequest struct {
 	Action Action      `json:"action" jsonschema_description:"action to perform, enum:add,update,delete,list"`
 	Task   *Task       `json:"task" jsonschema_description:"task to add, update, or delete"`
 	List   *ListParams `json:"list" jsonschema_description:"list parameters"`
 }
 
+// ListParams 定义列表查询的过滤与分页参数。
 type ListParams struct {
 	Query  string `json:"query" jsonschema_description:"query to search"`
 	IsDone *bool  `json:"is_done" jsonschema_description:"filter by completed status"`
 	Limit  *int   `json:"limit" jsonschema_description:"limit the number of results"`
 }
 
+// TaskResponse 是工具响应结构。
 type TaskResponse struct {
 	Status string `json:"status" jsonschema_description:"status of the response"`
 
@@ -66,14 +74,17 @@ type TaskResponse struct {
 	Error string `json:"error" jsonschema_description:"error message"`
 }
 
+// TaskToolImpl 是任务管理工具的实现体，持有配置（含存储）。
 type TaskToolImpl struct {
 	config *TaskToolConfig
 }
 
+// TaskToolConfig 配置任务管理工具；Storage 提供任务数据的持久化能力。
 type TaskToolConfig struct {
 	Storage *Storage
 }
 
+// defaultTaskToolConfig 返回默认配置，存储为默认本地文件存储。
 func defaultTaskToolConfig(ctx context.Context) (*TaskToolConfig, error) {
 	config := &TaskToolConfig{
 		Storage: GetDefaultStorage(),
@@ -81,6 +92,7 @@ func defaultTaskToolConfig(ctx context.Context) (*TaskToolConfig, error) {
 	return config, nil
 }
 
+// NewTaskToolImpl 创建 TaskToolImpl 实例（未立即包装为 BaseTool），config 为空时使用默认值。
 func NewTaskToolImpl(ctx context.Context, config *TaskToolConfig) (*TaskToolImpl, error) {
 	var err error
 	if config == nil {
@@ -99,6 +111,7 @@ func NewTaskToolImpl(ctx context.Context, config *TaskToolConfig) (*TaskToolImpl
 	return t, nil
 }
 
+// NewTaskTool 创建任务管理 BaseTool，config 为空时使用默认配置。
 func NewTaskTool(ctx context.Context, config *TaskToolConfig) (tn tool.BaseTool, err error) {
 	if config == nil {
 		config, err = defaultTaskToolConfig(ctx)
@@ -119,10 +132,12 @@ func NewTaskTool(ctx context.Context, config *TaskToolConfig) (tn tool.BaseTool,
 	return tn, nil
 }
 
+// ToEinoTool 通过结构推断（InferTool）把 Invoke 方法包装为标准的 BaseTool。
 func (t *TaskToolImpl) ToEinoTool() (tool.BaseTool, error) {
 	return utils.InferTool("task_manager", "task manager tool, you can add, get, update, delete, list tasks", t.Invoke)
 }
 
+// Invoke 根据请求的动作分派到存储层并返回处理结果。
 func (t *TaskToolImpl) Invoke(ctx context.Context, req *TaskRequest) (res *TaskResponse, err error) {
 	res = &TaskResponse{}
 

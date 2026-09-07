@@ -23,6 +23,7 @@ import (
 	"time"
 )
 
+// ActivityType 表示乐园项目的类型。
 type ActivityType string
 
 const (
@@ -127,6 +128,14 @@ type (
 	}
 )
 
+// ListLocations 返回乐园 A 的全部区域名称列表。
+// 参数:
+//   - ctx: 上下文
+//   - _: 无需入参
+//
+// 返回值:
+//   - *ListLocationsResponse: 区域名称列表
+//   - error: 恒为 nil
 func ListLocations(_ context.Context, _ *ListLocationsRequest) (out *ListLocationsResponse, err error) {
 	return &ListLocationsResponse{
 		Locations: []string{
@@ -149,6 +158,14 @@ type (
 	}
 )
 
+// QueryEntrance 返回乐园 A 的入口区域名称（模拟数据固定为"入口大街"）。
+// 参数:
+//   - ctx: 上下文
+//   - _: 无需入参
+//
+// 返回值:
+//   - *QueryEntranceResponse: 入口区域名称
+//   - error: 恒为 nil
 func QueryEntrance(_ context.Context, _ *QueryEntranceRequest) (out *QueryEntranceResponse, err error) {
 	return &QueryEntranceResponse{EntranceLocation: "入口大街"}, nil
 }
@@ -182,6 +199,14 @@ func GetAdjacentLocation(_ context.Context, _ *ListAdjacentLocationRequest) (out
 	}, nil
 }
 
+// GetParkTicketPrice 返回乐园 A 的门票价格（模拟数据：成人 400，儿童 300）。
+// 参数:
+//   - ctx: 上下文
+//   - _: 无需入参
+//
+// 返回值:
+//   - *GetParkTicketPriceResponse: 门票价格信息
+//   - error: 恒为 nil
 func GetParkTicketPrice(_ context.Context, _ *GetParkTicketPriceRequest) (out *GetParkTicketPriceResponse, err error) {
 	return &GetParkTicketPriceResponse{Price: "成人票 400，儿童票 300"}, nil
 }
@@ -346,6 +371,15 @@ type ValidatePerformanceTimeTableResponse struct {
 	PerformancesValidateResult []PerformanceStartTimeValidateResult `json:"performances_validate_result" jsonschema_description:"验证结果，只包含有问题的表演"`
 }
 
+// ValidatePerformanceTimeTable 校验用户选择的表演开始时间与该表演的真实时刻表是否吻合。
+// 校验规则：表演名不存在、或所选开始时间不在该表演的 TimeTable 中时，记为无效。
+// 参数:
+//   - ctx: 上下文
+//   - in: 待校验的表演名称与开始时间列表
+//
+// 返回值:
+//   - *ValidatePerformanceTimeTableResponse: 校验结果列表（仅包含有问题的表演）
+//   - error: 恒为 nil
 func ValidatePerformanceTimeTable(_ context.Context, in *ValidatePerformanceTimeTableRequest) (out *ValidatePerformanceTimeTableResponse, err error) {
 	results := make([]PerformanceStartTimeValidateResult, 0, len(in.PerformancesStartTime))
 
@@ -413,10 +447,29 @@ type PerformanceTime struct {
 	EndTime         string `json:"end_time" jsonschema_description:"演出结束时间"`
 }
 
+// getPerformances 返回全部演出数据。
+// 返回值: 演出列表
 func getPerformances() []Activity {
 	return performances
 }
 
+// ArrangePerformances 将用户选中的演出安排到当天的时间段中（排期工具）。
+//
+// 排期策略：
+//  1. 校验所有选中的演出都存在，否则返回错误
+//  2. 按照每个演出"可用时刻数量"从少到多排序（稀缺时段的演出优先安排）
+//  3. 依次为每个演出在其 TimeTable 中选择一个不与已安排演出冲突的开始时间
+//     （冲突判定：两场演出时间区间重叠，或间隔不足 20 分钟）
+//  4. 无法安排时间的演出进入 unsatisfied 列表
+//  5. 已安排演出按结束时间升序返回
+//
+// 参数:
+//   - ctx: 上下文
+//   - in: 用户选中的演出名称列表
+//
+// 返回值:
+//   - *ArrangePerformancesResponse: 已安排的演出时刻表 + 未能安排的演出名称
+//   - error: 选中演出中包含未知名称时返回错误
 func ArrangePerformances(_ context.Context, in *ArrangePerformancesRequest) (out *ArrangePerformancesResponse, err error) {
 	performanceInfos := make(map[string]Activity)
 	for _, p := range getPerformances() {
@@ -542,6 +595,24 @@ type ValidatePlanItemsResponse struct {
 	ValidationResults []PlanItemValidationResult `json:"validation_results" jsonschema_description:"每个计划项的验证结果，包含是否有效和错误信息，只包含有问题的计划项"`
 }
 
+// ValidatePlanItems 校验一整天的行程规划是否自洽（校验工具）。
+//
+// 校验规则（按 PlanItem 类型区分）：
+//  1. 基础信息：活动类型合法；游乐设施的排队时间必须非负；表演时长必须为正
+//  2. 表演：PerformanceStartTime 必须 >= StartTime
+//  3. 表演：演出结束时间距下一个计划项开始时间至少 10 分钟
+//  4. 游乐设施：StartTime + QueueTime + Duration 必须早于下一个计划项的开始时间
+//  5. 相邻衔接：上一个计划项结束时间与当前计划项开始时间之间的空档不得超过 60 分钟
+//     （表演按 PerformanceStartTime+Duration、游乐设施按 StartTime+QueueTime+10、
+//     餐厅按 StartTime+45 分钟、移动按 StartTime+10 分钟计算结束时间）
+//
+// 参数:
+//   - ctx: 上下文
+//   - in: 完整的一日行程计划（按时间顺序排列）
+//
+// 返回值:
+//   - *ValidatePlanItemsResponse: 校验结果（仅包含有问题的计划项）
+//   - error: 恒为 nil
 func ValidatePlanItems(_ context.Context, in *ValidatePlanItemsRequest) (out *ValidatePlanItemsResponse, err error) {
 	results := make([]PlanItemValidationResult, 0, len(in.PlanItems))
 

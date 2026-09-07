@@ -14,21 +14,21 @@
  * limitations under the License.
  */
 
-// ch10 demonstrates the full chat-with-eino web application using adk.Runner.
-// This is the "before TurnLoop" version — it has the complete web UI with sessions,
-// streaming, approval/interrupt, and file upload, but uses adk.Runner instead of
-// TurnLoop, so there is no preempt or abort support.
+// ch10 使用 adk.Runner 演示完整的 chat-with-eino Web 应用。
+// 这是"TurnLoop 之前"的版本——具备完整的 Web 界面：会话管理、
+// 流式输出、审批/中断恢复和文件上传，但使用 adk.Runner 而非 TurnLoop，
+// 因此不支持抢占（preempt）与中止（abort）。
 //
-// Routes:
+// 路由一览：
 //
-//	GET  /                        → serves static/index.html
-//	POST /sessions                → create a new session
-//	GET  /sessions                → list all sessions
-//	DELETE /sessions/:id          → delete a session
-//	POST /sessions/:id/chat       → stream agent response as SSE (A2UI JSONL)
-//	GET  /sessions/:id/render     → render session history as A2UI messages
-//	POST /sessions/:id/approve    → resume an interrupted agent with approval decision
-//	POST /sessions/:id/docs       → upload a document to the session workspace
+//	GET  /                        → 提供静态页面 static/index.html
+//	POST /sessions                → 创建一个新会话
+//	GET  /sessions                → 列出所有会话
+//	DELETE /sessions/:id          → 删除一个会话
+//	POST /sessions/:id/chat       → 以 SSE（A2UI JSONL）流式返回 Agent 回答
+//	GET  /sessions/:id/render     → 将会话历史渲染为 A2UI 消息
+//	POST /sessions/:id/approve    → 带审批决定恢复被中断的 Agent
+//	POST /sessions/:id/docs       → 上传文档到会话工作区
 package main
 
 import (
@@ -75,6 +75,9 @@ func main() {
 	}
 }
 
+// runTyped 搭建并启动完整的 Web 服务（泛型版本）：
+// 构建 Agent 与 Runner、初始化会话存储、解析环境变量（工作区/项目根/示例目录/端口），
+// 随后注册全部路由并启动 Hertz 服务器。
 func runTyped[M adk.MessageType](ctx context.Context) {
 	agent, err := buildAgentTyped[M](ctx)
 	if err != nil {
@@ -138,7 +141,7 @@ func runTyped[M adk.MessageType](ctx context.Context) {
 
 	host := os.Getenv("HOST")
 	if host == "" {
-		// This example has no authentication; bind locally unless explicitly overridden.
+		// 本示例未做鉴权；默认仅绑定本地地址。
 		host = "127.0.0.1"
 	}
 	h := hserver.Default(hserver.WithHostPorts(host + ":" + port))
@@ -195,7 +198,7 @@ func runTyped[M adk.MessageType](ctx context.Context) {
 	})
 
 	h.POST("/sessions/:id/abort", func(_ context.Context, c *app.RequestContext) {
-		// No-op: abort requires TurnLoop (introduced in the next chapter).
+		// 空操作：中止需要 TurnLoop（下一章引入）。
 		c.JSON(consts.StatusOK, map[string]string{"status": "not supported without TurnLoop"})
 	})
 
@@ -207,7 +210,7 @@ func runTyped[M adk.MessageType](ctx context.Context) {
 	h.Spin()
 }
 
-// server holds shared state for all handlers.
+// server 持有全部处理器共享的状态。
 type server[M adk.MessageType] struct {
 	runner       *adk.TypedRunner[M]
 	store        *mem.Store[M]
@@ -216,17 +219,22 @@ type server[M adk.MessageType] struct {
 	examplesDir  string
 }
 
-// --- HTTP handlers ---
+// --- HTTP 处理器 ---
 
+// chatRequest 定义聊天接口的请求体。
 type chatRequest struct {
 	Message string `json:"message"`
 }
 
+// approveRequest 定义审批接口的请求体。
 type approveRequest struct {
 	Approved bool   `json:"approved"`
 	Reason   string `json:"reason,omitempty"`
 }
 
+// handleChat 处理聊天请求：持久化用户消息，带入历史后调用 Runner 流式运行，
+// 通过 A2UI StreamToWriter 将事件转为 SSE 输出，并把中间消息写回会话；
+// 若发生中断则记录待审批的中断 ID，供审批接口恢复。
 func (s *server[M]) handleChat(ctx context.Context, c *app.RequestContext) {
 	id := c.Param("id")
 
@@ -277,6 +285,7 @@ func (s *server[M]) handleChat(ctx context.Context, c *app.RequestContext) {
 	}
 }
 
+// handleRender 将会话历史渲染为 A2UI 消息后以 NDJSON 形式返回。
 func (s *server[M]) handleRender(c *app.RequestContext) {
 	id := c.Param("id")
 	sess, err := s.store.GetOrCreate(id)
@@ -292,6 +301,8 @@ func (s *server[M]) handleRender(c *app.RequestContext) {
 	c.Data(consts.StatusOK, "application/x-ndjson", buf.Bytes())
 }
 
+// handleApprove 处理审批请求：读取待审批的中断 ID 与用户的批准决定，
+// 通过 Runner.ResumeWithParams 恢复中断的 Agent，并继续以 SSE 推送后续结果。
 func (s *server[M]) handleApprove(ctx context.Context, c *app.RequestContext) {
 	id := c.Param("id")
 
@@ -324,7 +335,7 @@ func (s *server[M]) handleApprove(ctx context.Context, c *app.RequestContext) {
 
 	log.Printf("[approve] session=%s interruptID=%s approved=%v", id, interruptID, req.Approved)
 
-	// Resume via Runner with the approval decision.
+	// 通过 Runner 携带审批决定恢复执行。
 	events, err2 := s.runner.ResumeWithParams(ctx, id, &adk.ResumeParams{
 		Targets: map[string]any{interruptID: result},
 	})
@@ -353,6 +364,7 @@ func (s *server[M]) handleApprove(ctx context.Context, c *app.RequestContext) {
 	}
 }
 
+// handleUpload 把上传的文档保存到该会话对应的工作区目录。
 func (s *server[M]) handleUpload(c *app.RequestContext) {
 	id := c.Param("id")
 
@@ -384,8 +396,9 @@ func (s *server[M]) handleUpload(c *app.RequestContext) {
 	})
 }
 
-// buildRunMessages prepends a context message so the agent knows about the
-// project root and the session workspace. This message is never stored in history.
+// buildRunMessages 在消息序列前追加一条上下文消息，
+// 让 Agent 了解项目根目录与当前会话工作区（这些规则消息不会写入历史）。
+// 内容包括使用规则说明、项目子目录清单、示例代码目录以及已上传文件列表。
 func (s *server[M]) buildRunMessages(sessionID string, history []M) []M {
 	var lines []string
 	lines = append(lines, "[Context]")
@@ -457,8 +470,10 @@ func (s *server[M]) buildRunMessages(sessionID string, history []M) []M {
 	return runMessages
 }
 
-// --- sseLineWriter ---
+// --- SSE 行写入器 ---
 
+// sseLineWriter 实现 io.Writer 接口，缓冲数据直到遇到换行符，
+// 每个完整行以 SSE 事件方式发布（不带尾随换行符）。
 type sseLineWriter struct {
 	stream *sse.Stream
 	buf    []byte
@@ -489,8 +504,11 @@ func (w *sseLineWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// --- Agent construction ---
+// --- Agent 构建 ---
 
+// buildAgentTyped 构建可恢复的 Typed Agent（Deep 深度智能体）：
+// 绑定聊天模型、本地后端、RAG 工具，并挂载审批与安全两个中间件；
+// 同时为模型应用消息流重试策略。
 func buildAgentTyped[M adk.MessageType](ctx context.Context) (adk.TypedResumableAgent[M], error) {
 	cm, err := chatmodel.NewModel[M](ctx)
 	if err != nil {
@@ -530,18 +548,23 @@ func buildAgentTyped[M adk.MessageType](ctx context.Context) (adk.TypedResumable
 	return deep.NewTyped[M](ctx, cfg)
 }
 
-// --- Middlewares ---
+// --- 中间件 ---
 
+// approvalMiddleware 是包裹聊天模型 Agent 的中间件，为指定工具植入人工审批环节。
 type approvalMiddleware[M adk.MessageType] struct {
 	*adk.TypedBaseChatModelAgentMiddleware[M]
 }
 
+// newApprovalMiddleware 创建审批中间件实例。
 func newApprovalMiddleware[M adk.MessageType]() adk.TypedChatModelAgentMiddleware[M] {
 	return &approvalMiddleware[M]{
 		TypedBaseChatModelAgentMiddleware: &adk.TypedBaseChatModelAgentMiddleware[M]{},
 	}
 }
 
+// WrapInvokableToolCall 包装"文档问答"工具的调用：
+// 首次调用时以带参数的 StatefulInterrupt 暂停等待审批；
+// 恢复后根据审批结果放行执行（Approve）或返回否决说明（Disapprove）。
 func (m *approvalMiddleware[M]) WrapInvokableToolCall(
 	_ context.Context,
 	endpoint adk.InvokableToolCallEndpoint,

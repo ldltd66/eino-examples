@@ -14,9 +14,14 @@
  * limitations under the License.
  */
 
-// This example shows how to configure the jsonfix middleware on a ToolsNode
-// to repair invalid JSON arguments before invoking a local tool.
-// Run: go run ./components/tool/middlewares/jsonfix/example
+// 本示例演示了如何在 ToolsNode 上配置 errorremover 中间件，
+// 用于捕获本地工具调用过程中的错误，并返回自定义的错误信息。
+//
+// 关键要点：
+//   - 中间件的顺序很重要：errorremover.Middleware() 必须放在
+//     ToolCallMiddlewares 切片的最前面，才能捕获后续中间件或工具的错误
+//
+// Run: go run ./components/tool/middlewares/errorremover/example
 
 package main
 
@@ -32,32 +37,30 @@ import (
 	"github.com/cloudwego/eino-examples/components/tool/middlewares/errorremover"
 )
 
+// WebSearch 是 web_search 工具的输入参数结构体。
+// 通过 JSON tag 定义参数名，与工具调用的 Arguments 对应。
 type WebSearch struct {
 	URL string `json:"url"`
 }
 
 func main() {
 	ctx := context.Background()
-	// 1. Create a mock "web_search" tool.
-	// This tool is designed to always return an error to demonstrate the middleware's functionality.
+
+	// 创建一个模拟的 "web_search" 工具
+	// 该工具设计为总是返回错误，以演示中间件的功能
 	searcher, _ := utils.InferTool("web_search", "search content for web url", func(ctx context.Context, in *WebSearch) (string, error) {
-		// The tool call always fails.
+		// 工具调用总是失败
 		return "", fmt.Errorf("not found web url")
 	})
 
-	// 2. Create a compose.ToolNode and inject the remove_error middleware.
-	// This middleware will intercept the tool execution lifecycle.
-	//
-	// IMPORTANT: Middleware order is critical. To catch errors from any subsequent
-	// middleware or from the tool itself, `remove_error.Middleware()` must be placed
-	// at the beginning of the `ToolCallMiddlewares` slice. Any middleware placed
-	// before it will not have its errors handled by this mechanism due to the
-	// sequential nature of middleware execution.
+	// 创建 ToolNode 并注入 errorremover 中间件
+	// 该中间件会拦截工具执行的错误并将错误转换为正常响应
 	tn, _ := compose.NewToolNode(ctx, &compose.ToolsNodeConfig{
 		Tools:               []tool.BaseTool{searcher},
-		ToolCallMiddlewares: []compose.ToolMiddleware{errorremover.Middleware()}, // Inject the remove_error middleware.
+		ToolCallMiddlewares: []compose.ToolMiddleware{errorremover.Middleware()},
 	})
 
+	// 构造工具调用消息（模拟模型请求调用 web_search 工具）
 	msg := schema.AssistantMessage("", []schema.ToolCall{
 		{
 			ID: "1",
@@ -68,17 +71,17 @@ func main() {
 		},
 	})
 
-	// 4. Simulate a tool call.
-	// Although the underlying 'web_search' tool fails, the 'Invoke' call will succeed.
-	// This is because the middleware catches the error and replaces the output with the result from the registered handler.
+	// 模拟工具调用
+	// 尽管底层 web_search 工具会失败，但 Invoke 调用会成功，
+	// 因为中间件捕获错误并用注册的错误处理器结果替换了输出
 	outs, err := tn.Invoke(ctx, msg)
 	if err != nil {
 		fmt.Println("error:", err)
 		return
 	}
 
-	// 5. Print the result.
-	// The output content will be the string returned by the error handler, not the original error message.
+	// 打印结果
+	// 输出内容是错误处理器返回的字符串，而非原始错误信息
 	for _, o := range outs {
 		fmt.Println("tool:", o.ToolName, "id:", o.ToolCallID, "content:", o.Content)
 	}

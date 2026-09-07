@@ -36,6 +36,28 @@
 //   - VerifyCompletion as the verification gate
 //   - WrapInvokableToolCall handler to make tool errors non-fatal (returns error as string)
 //   - ModelRetryConfig for resilient API calls with exponential backoff
+
+// 文件功能说明（补充）：
+// 本文件是 Ralph Loop 示例的入口，演示如何驱动一个"自主 AI 开发代理"循环：
+//  1. 通过 InMemoryBackend 在内存中预置一个带 ~15 处故意缺陷（以 BUG: 注释标记）的
+//     URL 短链接 Go 工程（store.go / handler.go / handler_test.go / main.go / README.md）。
+//  2. 构建绑定文件系统工具（ls / read_file / write_file / edit_file / grep / glob）的代理，
+//     并挂载两个中间件：
+//     - filesystem 中间件：将文件系统工具暴露给模型；
+//     - errorTolerantToolHandler：容错工具调用中间件，把工具返回的错误转换成字符串返回给模型，
+//     使工具调用失败不会直接终止对话。
+//  3. 用同一份 taskPrompt 反复投喂代理（每轮全新上下文窗口），代理通过文件系统发现上一轮成果。
+//  4. 每轮使用 Runner 执行一次代理对话，收集文本输出；
+//     当输出包含完成承诺 <COMPLETE/> 且校验器确认所有 BUG: 标记已被清除时才结束循环，
+//     否则最多运行 MaxTurns 轮。
+//  5. 循环结束后打印运行摘要与内存文件系统最终状态。
+//
+// 依赖关系：
+// - github.com/cloudwego/eino/adk: eino ADK 核心包
+// - github.com/cloudwego/eino/adk/filesystem: 内存文件系统后端
+// - github.com/cloudwego/eino/adk/middlewares/filesystem: 文件系统工具中间件
+// - github.com/cloudwego/eino-examples/adk/common/model: 通用模型创建
+// - github.com/cloudwego/eino-examples/adk/common/prints: 事件打印
 package main
 
 import (
@@ -57,6 +79,16 @@ import (
 
 const completionPromise = "<COMPLETE/>"
 
+// taskPrompt 是每一轮都会重新注入给代理的固定任务提示词。
+// 它描述了：
+//   - 目标项目：/project 目录下含多个缺陷的 Go HTTP URL 短链接服务
+//   - 交付物：store.go、handler.go、handler_test.go、main.go、README.md 全部正确
+//   - 已知问题清单（可能需要修复的缺陷列表）
+//   - 约束：只用标准库、用 edit_file 精准修复、每轮最多修 2~3 个问题、
+//     修复后删除对应的 BUG: 注释、每次编辑后重新读取文件校验
+//   - 工作流：检查 BUG: 注释 -> 修复 -> 删除标记 -> 复读校验 -> 全部完成后输出 <COMPLETE/>
+//
+// 提示词要求代理在输出完成承诺前必须用 grep 确认项目里已无 BUG: 标记。
 const taskPrompt = `You are an autonomous AI developer working in a loop. Each iteration you receive this same prompt.
 You have filesystem tools (ls, read_file, write_file, edit_file, grep, glob) to read and write files.
 
@@ -100,22 +132,26 @@ WORKFLOW:
 `
 
 func main() {
+	// 创建背景上下文
 	ctx := context.Background()
 
+	// 创建大模型与内存文件系统后端
 	chatModel := commonmodel.NewChatModel()
 	backend := filesystem.NewInMemoryBackend()
 
-	// Seed the filesystem with a buggy starter project.
+	// 预置一个带缺陷的初始项目到内存文件系统。
 	seedBuggyProject(ctx, backend)
 
-	// Build the agent with filesystem tools and error-tolerant tool middleware.
+	// 构建文件系统工具中间件（将 ls / read / write / edit / grep / glob 等工具注入代理）。
 	fsMw, err := fsmiddleware.New(ctx, &fsmiddleware.MiddlewareConfig{
-		Backend: backend,
+		Backend: backend, // 使用内存后端，文件在轮次之间持久保存
 	})
 	if err != nil {
 		log.Fatalf("create filesystem middleware: %v", err)
 	}
 
+	// 构建代理：挂载文件系统中间件与容错工具调用中间件，
+	// 并配置模型重试（最多重试 3 次，指数退避 5s/10s/20s）以增强 API 调用的鲁棒性。
 	agent, err := adk.NewChatModelAgent(ctx, &adk.ChatModelAgentConfig{
 		Name: "ralph",
 		Instruction: "You are an autonomous AI developer. " +
@@ -135,7 +171,11 @@ func main() {
 		log.Fatalf("create agent: %v", err)
 	}
 
-	// Run the Ralph Loop.
+	// 创建 Ralph Loop 并配置循环参数：
+	// - 同一份提示词每轮重新注入
+	// - 最多 10 轮
+	// - 完成验证器：在文件系统中 grep "BUG:"，若仍有残留则拒绝完成并继续
+	// - 事件回调：打印每个代理事件
 	rl := NewRalphLoop(RalphLoopConfig{
 		Agent:             agent,
 		Prompt:            taskPrompt,
@@ -160,9 +200,10 @@ func main() {
 		},
 	})
 
+	// 同步运行 Ralph Loop。
 	result := rl.Run(ctx)
 
-	// --- Summary ---
+	// --- 运行摘要 ---
 	fmt.Println()
 	fmt.Println("=== Ralph Loop Complete ===")
 	fmt.Printf("Stop cause:  %s\n", result.StopCause)
@@ -172,7 +213,7 @@ func main() {
 		fmt.Printf("Exit error:  %v\n", result.Err)
 	}
 
-	// Print the final state of the in-memory filesystem.
+	// 打印内存文件系统的最终状态（目录结构与各文件行数）。
 	fmt.Println()
 	fmt.Println("=== Final Filesystem State ===")
 	const projectDir = "/project"
@@ -198,10 +239,16 @@ func main() {
 	}
 }
 
+// errorTolerantToolHandler 是一个 ChatModelAgent 中间件，
+// 用于将工具调用的错误从"致命错误"转为"可返回给模型的文本"，从而使对话可以继续。
+// 该类型内嵌 *adk.BaseChatModelAgentMiddleware，以复用默认的中间件方法实现。
 type errorTolerantToolHandler struct {
 	*adk.BaseChatModelAgentMiddleware
 }
 
+// WrapInvokableToolCall 包装经典 invokable 工具调用端点。
+// 当底层工具调用返回错误时，不向上抛出错误，而是把错误信息格式化成字符串返回，
+// 这样模型可以读到错误并尝试自我修正。
 func (h *errorTolerantToolHandler) WrapInvokableToolCall(_ context.Context, endpoint adk.InvokableToolCallEndpoint, _ *adk.ToolContext) (adk.InvokableToolCallEndpoint, error) {
 	return func(ctx context.Context, argumentsInJSON string, opts ...tool.Option) (string, error) {
 		result, err := endpoint(ctx, argumentsInJSON, opts...)
@@ -212,6 +259,8 @@ func (h *errorTolerantToolHandler) WrapInvokableToolCall(_ context.Context, endp
 	}, nil
 }
 
+// WrapEnhancedInvokableToolCall 包装增强版（结构化 ToolArgument/ToolResult）工具调用端点。
+// 与 WrapInvokableToolCall 类似，把工具错误转换成文本形式的 ToolResult 返回给模型。
 func (h *errorTolerantToolHandler) WrapEnhancedInvokableToolCall(_ context.Context, endpoint adk.EnhancedInvokableToolCallEndpoint, _ *adk.ToolContext) (adk.EnhancedInvokableToolCallEndpoint, error) {
 	return func(ctx context.Context, toolArgument *schema.ToolArgument, opts ...tool.Option) (*schema.ToolResult, error) {
 		result, err := endpoint(ctx, toolArgument, opts...)

@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// 本文件提供了流式响应的消费辅助函数。
+// 用于从 StreamReader 中逐条读取模型输出并打印到日志。
+
 package main
 
 import (
@@ -23,12 +26,15 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+// reportStream 从 StreamReader 中循环接收消息并打印，直到流结束。
+// 读取完成后自动关闭 StreamReader。如果接收过程中发生错误则终止程序。
 func reportStream(sr *schema.StreamReader[*schema.Message]) {
 	defer sr.Close()
 
 	i := 0
 	for {
 		message, err := sr.Recv()
+		// io.EOF 表示流已正常结束
 		if err == io.EOF {
 			return
 		}

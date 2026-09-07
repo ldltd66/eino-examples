@@ -27,11 +27,18 @@ import (
 	"github.com/cloudwego/eino-examples/flow/agent/deer-go/conf"
 )
 
+// 全局共享的模型实例：
+//   - ChatModel: 通用对话模型（各 Agent 回复、工具调用）
+//   - PlanModel: 带 JSON Schema 约束的模型，用于产出结构化 Plan
 var (
 	ChatModel *openai.ChatModel
 	PlanModel *openai.ChatModel
 )
 
+// InitModel 根据 conf.Config.Model 配置初始化全局模型实例。
+// ChatModel 使用默认对话模型；PlanModel 额外配置了
+// json_schema 格式的 ResponseFormat（对应 model.Plan 结构），
+// 用于确保规划器输出符合 Plan 结构的 JSON。
 func InitModel() {
 	config := &openai.ChatModelConfig{
 		BaseURL: conf.Config.Model.BaseURL,

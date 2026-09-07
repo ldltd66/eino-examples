@@ -23,6 +23,14 @@ import (
 	"github.com/cloudwego/eino/compose"
 )
 
+// BuildKnowledgeIndexing 构建并编译知识索引图。
+//
+// 图结构（串行流水线）：
+//
+//	START ──> FileLoader ──> MarkdownSplitter ──> RedisIndexer ──> END
+//
+// 输入是文档源（文件路径 URI），输出是索引后各文档块的文档 ID 列表。
+// 使用 AnyPredecessor 触发模式（串行链上任一上游完成即可触发下游）。
 func BuildKnowledgeIndexing(ctx context.Context) (r compose.Runnable[document.Source, []string], err error) {
 	const (
 		FileLoader       = "FileLoader"

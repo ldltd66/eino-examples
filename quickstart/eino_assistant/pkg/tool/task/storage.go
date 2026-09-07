@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// 本文件实现任务数据的本地文件存储。
+// 存储格式为 JSONL（每行一条任务）；内存缓存 + 磁盘追加写入，
+// 更新/删除时通过临时文件整体重写以保证一致性。
 package task
 
 import (
@@ -30,6 +33,7 @@ import (
 
 var defaultStorage *Storage
 
+// Storage 是任务存储：维护缓存与脏标记，filePath 指向 JSONL 文件。
 type Storage struct {
 	filePath string
 	mu       sync.RWMutex
@@ -37,6 +41,7 @@ type Storage struct {
 	dirty    bool
 }
 
+// GetDefaultStorage 获取全局默认存储实例（首次调用自动初始化到 ./data/task）。
 func GetDefaultStorage() *Storage {
 	if defaultStorage == nil {
 		InitDefaultStorage("./data/task")
@@ -44,6 +49,7 @@ func GetDefaultStorage() *Storage {
 	return defaultStorage
 }
 
+// InitDefaultStorage 用指定数据目录初始化全局默认存储。
 func InitDefaultStorage(dataDir string) error {
 	s, err := NewStorage(dataDir)
 	if err != nil {
@@ -53,6 +59,7 @@ func InitDefaultStorage(dataDir string) error {
 	return nil
 }
 
+// NewStorage 创建存储实例：确保目录存在，并尝试从磁盘加载已有任务。
 func NewStorage(dataDir string) (*Storage, error) {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return nil, fmt.Errorf("failed to create data directory: %v", err)
@@ -69,6 +76,7 @@ func NewStorage(dataDir string) (*Storage, error) {
 	return s, nil
 }
 
+// loadFromDisk 从 JSONL 文件逐行读取任务填充内存缓存。
 func (s *Storage) loadFromDisk() error {
 	file, err := os.OpenFile(s.filePath, os.O_CREATE|os.O_RDONLY, 0o644)
 	if err != nil {
@@ -88,6 +96,7 @@ func (s *Storage) loadFromDisk() error {
 	return scanner.Err()
 }
 
+// Add 新增任务：设置创建时间、写入缓存并追加到文件末尾。
 func (s *Storage) Add(task *Task) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -119,6 +128,8 @@ func (s *Storage) Add(task *Task) error {
 	return nil
 }
 
+// List 按条件查询任务列表：支持关键词过滤、完成状态过滤与数量限制。
+// 排序规则：未完成任务按创建时间倒序在前，已完成任务在后。
 func (s *Storage) List(params *ListParams) ([]*Task, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -164,6 +175,8 @@ func (s *Storage) List(params *ListParams) ([]*Task, error) {
 	return tasks, nil
 }
 
+// Update 更新任务：仅覆盖非空字段（Completed 布尔值特殊处理），
+// 标记脏后整表重写磁盘。任务不存在或已删除时返回错误。
 func (s *Storage) Update(task *Task) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -195,6 +208,7 @@ func (s *Storage) Update(task *Task) error {
 	return s.syncToDisk()
 }
 
+// Delete 软删除任务：标记 IsDeleted 为 true，不再出现在列表中。
 func (s *Storage) Delete(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -211,6 +225,8 @@ func (s *Storage) Delete(id string) error {
 	return s.syncToDisk()
 }
 
+// syncToDisk 把内存缓存整体重写到磁盘。
+// 采用"临时文件写入 -> 备份旧文件 -> 重命名"三步保证原子性，失败时尝试恢复备份。
 func (s *Storage) syncToDisk() error {
 	if !s.dirty {
 		return nil
@@ -275,6 +291,7 @@ func (s *Storage) syncToDisk() error {
 	return nil
 }
 
+// contains 判断字符串 s 是否包含子串 substr（忽略大小写），用于列表过滤。
 func contains(s, substr string) bool {
 	return strings.Contains(strings.ToLower(s), strings.ToLower(substr))
 }

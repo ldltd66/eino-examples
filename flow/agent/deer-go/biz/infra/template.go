@@ -25,6 +25,14 @@ import (
 )
 
 // GetPromptTemplate 加载并返回一个提示模板
+// GetPromptTemplate 从当前工作目录下的 biz/prompts/<promptName>.md 读取提示词模板。
+// 参数:
+//   - ctx: 上下文
+//   - promptName: 模板名（不含扩展名）
+//
+// 返回值:
+//   - string: 模板内容
+//   - error: 读取失败时的错误（工作目录获取失败或文件不存在）
 func GetPromptTemplate(ctx context.Context, promptName string) (string, error) {
 	// 获取当前文件所在目录
 	dir, err := os.Getwd()

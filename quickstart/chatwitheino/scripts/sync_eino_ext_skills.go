@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// 本脚本用于将 eino-ext 仓库中的技能文档同步到本地 skills/eino-ext 目录。
+// 支持从 eino-ext 仓库根目录、技能目录或已安装的技能根目录同步。
+// 同步完成后可通过 EINO_EXT_SKILLS_DIR 环境变量指定路径运行 ch09 示例。
 package main
 
 import (
@@ -105,6 +108,7 @@ func main() {
 	fmt.Printf("Run with: EINO_EXT_SKILLS_DIR=%s go run ./cmd/ch09\n", dest)
 }
 
+// resolveSourceBase 解析源目录位置：优先使用 src/skills 子目录，否则使用 src 本身。
 func resolveSourceBase(src string) string {
 	if isDir(filepath.Join(src, "skills")) {
 		return filepath.Join(src, "skills")
@@ -115,6 +119,7 @@ func resolveSourceBase(src string) string {
 	return ""
 }
 
+// ensureSkillMD 确保目标目录包含 SKILL.md 技能描述文件，缺失时自动生成。
 func ensureSkillMD(destDir, name string) error {
 	skillPath := filepath.Join(destDir, "SKILL.md")
 	if fileExists(skillPath) {
@@ -153,6 +158,7 @@ func defaultDescription(name string) string {
 	}
 }
 
+// pickEntryFile 在目录中挑选一个入口 markdown 文件作为技能文档的起始阅读点。
 func pickEntryFile(dir string) string {
 	candidates := []string{
 		"README.md",
@@ -197,6 +203,7 @@ type errorsStopWalk struct{}
 
 func (errorsStopWalk) Error() string { return "stop" }
 
+// copyDir 递归复制目录内容。
 func copyDir(src, dest string) error {
 	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -223,6 +230,7 @@ func copyDir(src, dest string) error {
 	})
 }
 
+// copyFile 复制单个文件内容。
 func copyFile(src, dest string) error {
 	in, err := os.Open(src)
 	if err != nil {

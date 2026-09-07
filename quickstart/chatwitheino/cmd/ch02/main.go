@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// ch02 是 Eino ADK 入门示例：多轮对话。
+// 演示了如何使用 ChatModelAgent + Runner 实现带内存对话历史的交互式聊天。
+// 用户可以在终端中持续输入消息，Agent 会记住之前的对话上下文。
 package main
 
 import (

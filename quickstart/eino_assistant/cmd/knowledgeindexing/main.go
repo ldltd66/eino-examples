@@ -37,8 +37,19 @@ import (
 	"github.com/cloudwego/eino-examples/quickstart/eino_assistant/eino/knowledgeindexing"
 )
 
+// knowledgeindexing 是文档知识库索引工具的命令行入口。
+//
+// 用来把目录下的 Markdown 文档切分、向量化后写入 Redis 向量索引，
+// 从而为 Agent 提供 RAG 检索能力。
+// 使用说明：
+//
+//	go run ./cmd/knowledgeindexing -dir ./eino-docs
+//
+// 其中 -dir 指向存放 Markdown 文档的目录（默认 ./eino-docs）。
+// 前置要求：已安装并启动本地 Redis（默认 localhost:6379），
+// 且配置了 ARK_API_KEY、ARK_EMBEDDING_MODEL 环境变量。
 func init() {
-	// check some essential envs
+	// 检查一些必要的环境变量
 	env.MustHasEnvs("ARK_API_KEY", "ARK_EMBEDDING_MODEL")
 }
 
@@ -57,7 +68,7 @@ func main() {
 	}
 
 	cozeloopApiToken := os.Getenv("COZELOOP_API_TOKEN")
-	cozeloopWorkspaceID := os.Getenv("COZELOOP_WORKSPACE_ID") // use cozeloop trace, from https://loop.coze.cn/open/docs/cozeloop/go-sdk#4a8c980e
+	cozeloopWorkspaceID := os.Getenv("COZELOOP_WORKSPACE_ID") // 使用 CozeLoop 链路追踪，详见：https://loop.coze.cn/open/docs/cozeloop/go-sdk#4a8c980e
 
 	ctx := context.Background()
 	var handlers []callbacks.Handler
@@ -82,6 +93,8 @@ func main() {
 	fmt.Println("index success")
 }
 
+// indexMarkdownFiles 遍历指定目录下所有 .md 文件，逐个提交给索引图处理。
+// 每个文件产出一组文档块的文档 ID，处理后打印进度日志。
 func indexMarkdownFiles(ctx context.Context, dir string) error {
 	runner, err := knowledgeindexing.BuildKnowledgeIndexing(ctx)
 	if err != nil {
@@ -117,6 +130,7 @@ func indexMarkdownFiles(ctx context.Context, dir string) error {
 	return err
 }
 
+// RedisVectorStoreConfig 配置 Redis 向量索引的参数。
 type RedisVectorStoreConfig struct {
 	RedisKeyPrefix string
 	IndexName      string
@@ -126,6 +140,9 @@ type RedisVectorStoreConfig struct {
 	RedisAddr      string
 }
 
+// initVectorIndex 确保 Redis 中已创建向量索引。
+// 若索引已存在则直接返回；否则使用 FT.CREATE 创建
+// 基于 FLAT 索引结构、COSINE 距离度量的向量索引。
 func initVectorIndex(ctx context.Context, config *RedisVectorStoreConfig) (err error) {
 	if config.Embedding == nil {
 		return fmt.Errorf("embedding cannot be nil")
@@ -162,7 +179,7 @@ func initVectorIndex(ctx context.Context, config *RedisVectorStoreConfig) (err e
 		return nil
 	}
 
-	// Create new index
+	// 创建新索引
 	createIndexArgs := []interface{}{
 		"FT.CREATE", indexName,
 		"ON", "HASH",

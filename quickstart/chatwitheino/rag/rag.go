@@ -14,10 +14,13 @@
  * limitations under the License.
  */
 
-// Package rag provides an answer_from_document tool backed by a compose.Workflow.
+// 本文件实现了基于 compose.Workflow 的 RAG（检索增强生成）工具。
+// 该工具接收文件路径和问题，通过"加载文件 → 分块 → 并行评分 → 过滤 → 合成回答"
+// 五步工作流从文档中检索相关内容并生成带引用的答案。
+// 评分节点使用 BatchNode 并行调用 ChatModel 为每个文本块打分（最大并发数 5）。
 //
-// The workflow uses field mapping to share the user's question across non-adjacent
-// nodes (score, answer) without threading it through every intermediate output type:
+// 工作流通过字段映射把用户问题共享给不相邻的节点（score、answer），
+// 无需在中间的每个输出类型中逐层传递该问题；结构示意如下：
 //
 //	START{FilePath, Question}
 //	  │ (data via WithNoDirectDependency)──────────────────────────────────────────┐
@@ -35,9 +38,6 @@
 //	                                                                    (synthesize or not_found inline)
 //	                                                                               │
 //	                                                                              END
-//
-// The [score] node wraps a BatchNode whose inner workflow scores each chunk with
-// a ChatModel call in parallel (MaxConcurrency=5).
 package rag
 
 import (
@@ -59,53 +59,51 @@ import (
 	"github.com/cloudwego/eino-examples/quickstart/chatwitheino/msgops"
 )
 
-// Input is the tool call argument struct. Its JSON tags are used by utils.InferTool
-// to generate the tool's parameter schema automatically.
+// Input 是工具调用的参数结构体。其 JSON 标签由 utils.InferTool 使用，
+// 用于自动生成工具的 JSON-Schema 参数定义。
 type Input struct {
 	FilePath string `json:"file_path" jsonschema:"description=Absolute path to the uploaded document file"`
 	Question string `json:"question"  jsonschema:"description=The question to answer from the document"`
 }
 
-// Output is the structured result returned by the tool.
+// Output 是工具返回的结构化结果。
 type Output struct {
 	Answer  string   `json:"answer"`
-	Sources []string `json:"sources"` // key excerpts used to produce the answer
+	Sources []string `json:"sources"` // 用于生成答案的关键摘录
 }
 
-// scoreTask is the per-chunk input fed into the inner BatchNode workflow.
+// scoreTask 是输入到内层 BatchNode 工作流的单一分块任务数据。
 type scoreTask struct {
 	Text     string
 	Question string
 }
 
-// scoredChunk is the per-chunk result produced by the inner BatchNode workflow.
+// scoredChunk 是内层 BatchNode 工作流产出的单一分块评分结果。
 type scoredChunk struct {
 	Text    string
-	Score   int    // 0–10 relevance to the question
-	Excerpt string // most relevant sentence or phrase from this chunk
+	Score   int    // 0–10 分，与问题的相关度
+	Excerpt string // 该分块中最相关的句子或短语
 }
 
-// scoreIn is the input to the outer "score" Lambda node.
-// It is assembled by field mapping from two sources:
-//   - Chunks: full output of "chunk" node ([]*schema.Document)
-//   - Question: Question field of START (Input)
+// scoreIn 是外层 "score" 节点的输入。由字段映射从两个来源拼装而成：
+//   - Chunks: "chunk" 节点的完整输出（[]*schema.Document）
+//   - Question: START（Input）的 Question 字段
 type scoreIn struct {
 	Chunks   []*schema.Document
 	Question string
 }
 
-// synthIn is the input to the "synthesize" Lambda node.
-// It is assembled by field mapping from two sources:
-//   - TopK: full output of "filter" node ([]scoredChunk)
-//   - Question: Question field of START (Input)
+// synthIn 是 "synthesize" 节点的输入。由字段映射从两个来源拼装而成：
+//   - TopK: "filter" 节点的完整输出（[]scoredChunk）
+//   - Question: START（Input）的 Question 字段
 type synthIn struct {
 	TopK     []scoredChunk
 	Question string
 }
 
-// BuildTool constructs the answer_from_document tool backed by the RAG workflow.
-// It uses graphtool.NewInvokableGraphTool, which compiles the workflow per invocation
-// and supports interrupt/resume via a built-in checkpoint store.
+// BuildTool 构造基于 RAG 工作流的 answer_from_document 工具。
+// 通过 graphtool.NewInvokableGraphTool 把工作流编译为可调用工具，
+// 支持通过内置检查点存储进行中断/恢复。
 func BuildTool[M adk.MessageType](ctx context.Context, cm model.BaseModel[M]) (tool.BaseTool, error) {
 	wf := buildWorkflow(cm)
 	return graphtool.NewInvokableGraphTool[Input, Output](
@@ -117,8 +115,8 @@ func BuildTool[M adk.MessageType](ctx context.Context, cm model.BaseModel[M]) (t
 	)
 }
 
-// buildWorkflow constructs the RAG compose.Workflow (uncompiled).
-// graphtool.NewInvokableGraphTool compiles it per invocation.
+// buildWorkflow 构建 RAG 的 compose.Workflow（未编译）。
+// graphtool.NewInvokableGraphTool 会在每次调用时对其编译。
 func buildWorkflow[M adk.MessageType](cm model.BaseModel[M]) *compose.Workflow[Input, Output] {
 	scoreWF := newScoreWorkflow(cm)
 	scorer := batch.NewBatchNode(&batch.NodeConfig[scoreTask, scoredChunk]{
@@ -129,7 +127,7 @@ func buildWorkflow[M adk.MessageType](cm model.BaseModel[M]) *compose.Workflow[I
 
 	wf := compose.NewWorkflow[Input, Output]()
 
-	// load: read file from disk, emit a single Document.
+	// load: 从磁盘读取文件，产出一篇 Document。
 	wf.AddLambdaNode("load", compose.InvokableLambda(
 		func(ctx context.Context, in Input) ([]*schema.Document, error) {
 			data, err := os.ReadFile(in.FilePath)
@@ -140,7 +138,7 @@ func buildWorkflow[M adk.MessageType](cm model.BaseModel[M]) *compose.Workflow[I
 		},
 	)).AddInput(compose.START)
 
-	// chunk: split each Document into ~800-char pieces.
+	// chunk: 把每篇文档切成约 800 字符的小块。
 	wf.AddLambdaNode("chunk", compose.InvokableLambda(
 		func(ctx context.Context, docs []*schema.Document) ([]*schema.Document, error) {
 			var out []*schema.Document
@@ -151,10 +149,10 @@ func buildWorkflow[M adk.MessageType](cm model.BaseModel[M]) *compose.Workflow[I
 		},
 	)).AddInput("load")
 
-	// score: score each chunk against the question in parallel via BatchNode.
-	// Chunks comes from "chunk"; Question comes directly from START.
-	// Both use WithNoDirectDependency because the execution order is already
-	// established by the direct edges START→load→chunk→score.
+	// score: 通过 BatchNode 并行地对每个文本块与问题打分。
+	// Chunks 来自 "chunk" 节点；Question 直接来自 START。
+	// 两者都用 WithNoDirectDependency，因为执行顺序已由
+	// 直达边 START→load→chunk→score 确定。
 	wf.AddLambdaNode("score", compose.InvokableLambda(
 		func(ctx context.Context, in scoreIn) ([]scoredChunk, error) {
 			tasks := make([]scoreTask, len(in.Chunks))
@@ -171,7 +169,7 @@ func buildWorkflow[M adk.MessageType](cm model.BaseModel[M]) *compose.Workflow[I
 			[]*compose.FieldMapping{compose.MapFields("Question", "Question")},
 			compose.WithNoDirectDependency())
 
-	// filter: sort descending by score, keep up to top-3 chunks with score ≥ 3.
+	// filter: 按分数降序排序，保留最高 3 个且分数 ≥ 3 的文本块。
 	wf.AddLambdaNode("filter", compose.InvokableLambda(
 		func(ctx context.Context, scored []scoredChunk) ([]scoredChunk, error) {
 			sort.Slice(scored, func(i, j int) bool {
@@ -192,9 +190,9 @@ func buildWorkflow[M adk.MessageType](cm model.BaseModel[M]) *compose.Workflow[I
 		},
 	)).AddInput("score")
 
-	// answer: synthesize a response from top-k chunks, or return a not-found message if empty.
-	// TopK comes from "filter"; Question comes directly from START.
-	// Both use WithNoDirectDependency: "filter" governs execution order via its direct edge.
+	// answer: 由 top-k 文本块合成回答；为空时返回"未找到相关内容"。
+	// TopK 来自 "filter" 节点；Question 直接来自 START。
+	// 两者都用 WithNoDirectDependency："filter" 通过其直达边控制执行顺序。
 	wf.AddLambdaNode("answer", compose.InvokableLambda(
 		func(ctx context.Context, in synthIn) (Output, error) {
 			if len(in.TopK) == 0 {
@@ -212,15 +210,15 @@ func buildWorkflow[M adk.MessageType](cm model.BaseModel[M]) *compose.Workflow[I
 			[]*compose.FieldMapping{compose.MapFields("Question", "Question")},
 			compose.WithNoDirectDependency())
 
-	// END receives output from answer.
+	// END 从 answer 节点接收输出。
 	wf.End().
 		AddInput("answer")
 
 	return wf
 }
 
-// newScoreWorkflow builds the single-node inner workflow used by each BatchNode task.
-// It is intentionally trivial: BatchNode provides the parallelism, not the inner graph.
+// newScoreWorkflow 构建用于每个 BatchNode 任务的单节点内部工作流。
+// 它刻意保持简单：并行性由 BatchNode 提供，而非这张内部图。
 func newScoreWorkflow[M adk.MessageType](cm model.BaseModel[M]) *compose.Workflow[scoreTask, scoredChunk] {
 	wf := compose.NewWorkflow[scoreTask, scoredChunk]()
 	wf.AddLambdaNode("score_chunk", compose.InvokableLambda(
@@ -232,9 +230,9 @@ func newScoreWorkflow[M adk.MessageType](cm model.BaseModel[M]) *compose.Workflo
 	return wf
 }
 
-// scoreOneChunk asks the model to rate the relevance of a single chunk (0–10)
-// and extract the most relevant excerpt. Parse errors are treated as score 0
-// so a bad JSON response never aborts the pipeline.
+// scoreOneChunk 让模型对单个分块与问题的相关度打分（0–10），
+// 并提取最相关的摘录。解析错误统一按 0 分处理，
+// 从而保证不规范的 JSON 响应也不会中断流水线。
 func scoreOneChunk[M adk.MessageType](ctx context.Context, cm model.BaseModel[M], t scoreTask) (scoredChunk, error) {
 	prompt := fmt.Sprintf(`Rate how relevant the following text chunk is to the question.
 
@@ -251,12 +249,12 @@ Score guide: 0=completely irrelevant, 3=tangentially related, 7=clearly relevant
 
 	resp, err := cm.Generate(ctx, []M{msgops.NewUser[M](prompt)})
 	if err != nil {
-		// treat model error as irrelevant rather than aborting the batch
+		// 将模型错误视为与问题无关，而不是中止整个批次
 		return scoredChunk{Text: t.Text, Score: 0}, nil
 	}
 
 	content := strings.TrimSpace(msgops.Text(resp))
-	// strip optional markdown code block wrapper
+	// 去掉可选的 Markdown 代码块包裹标记
 	content = strings.TrimPrefix(content, "```json")
 	content = strings.TrimPrefix(content, "```")
 	content = strings.TrimSuffix(content, "```")
@@ -272,7 +270,7 @@ Score guide: 0=completely irrelevant, 3=tangentially related, 7=clearly relevant
 	return scoredChunk{Text: t.Text, Score: sr.Score, Excerpt: sr.Excerpt}, nil
 }
 
-// synthesize builds a prompt from the top-k chunks and generates a cited answer.
+// synthesize 依据 top-k 分块拼接提示词，并生成带引用的回答。
 func synthesize[M adk.MessageType](ctx context.Context, cm model.BaseModel[M], in synthIn) (Output, error) {
 	var sb strings.Builder
 	sb.WriteString("Answer the following question using only the provided document excerpts.\n\n")
@@ -298,8 +296,8 @@ func synthesize[M adk.MessageType](ctx context.Context, cm model.BaseModel[M], i
 	return Output{Answer: msgops.Text(resp), Sources: sources}, nil
 }
 
-// splitIntoChunks splits text into chunks of at most chunkSize characters,
-// breaking on paragraph boundaries (\n\n) where possible, then on newlines.
+// splitIntoChunks 将文本切分为不超过 chunkSize 字符的分块，
+// 优先按段落边界（\n\n）切分，其次按换行符切分。
 func splitIntoChunks(text string, chunkSize int) []*schema.Document {
 	var chunks []*schema.Document
 	var buf strings.Builder
@@ -320,7 +318,7 @@ func splitIntoChunks(text string, chunkSize int) []*schema.Document {
 		if buf.Len()+len(para)+2 > chunkSize && buf.Len() > 0 {
 			flush()
 		}
-		// paragraph itself exceeds chunkSize: split by line
+		// 段落本身超过 chunkSize：按行切分
 		if len(para) > chunkSize {
 			for _, line := range strings.Split(para, "\n") {
 				line = strings.TrimSpace(line)

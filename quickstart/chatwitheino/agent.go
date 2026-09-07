@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// 本文件定义了 chatwitheino 的 Agent 构建逻辑和人工审批中间件。
+// Agent 基于 deep.NewTyped 构建，集成了 RAG 工具、Skill 中间件、
+// 审批中断中间件和安全工具中间件，是一个功能完整的文档问答 Agent。
 package main
 
 import (
@@ -36,6 +39,13 @@ import (
 	"github.com/cloudwego/eino-examples/quickstart/chatwitheino/rag"
 )
 
+// buildAgentTyped 构建一个可恢复的泛型 Agent，包含以下组件：
+//   - ChatModel：支持 OpenAI / Ark / AgenticOpenAI 等多种模型提供方
+//   - LocalBackend：提供本地文件系统和 Shell 工具
+//   - RAG 工具：基于文档检索增强生成的回答工具
+//   - Skill 中间件：可选的技能文档加载
+//   - 审批中间件：对 RAG 工具调用实施人工审批拦截
+//   - 安全工具中间件：将工具错误转换为可读消息，避免 Agent 中断
 func buildAgentTyped[M adk.MessageType](ctx context.Context) (adk.TypedResumableAgent[M], error) {
 	cm, err := chatmodel.NewModel[M](ctx)
 	if err != nil {
@@ -89,6 +99,8 @@ func buildAgentTyped[M adk.MessageType](ctx context.Context) (adk.TypedResumable
 	return deep.NewTyped[M](ctx, cfg)
 }
 
+// resolveSkillsDir 从环境变量 EINO_EXT_SKILLS_DIR 读取技能文档目录路径。
+// 如果目录存在则返回绝对路径，否则返回 false。
 func resolveSkillsDir() (string, bool) {
 	skillsDir := strings.TrimSpace(os.Getenv("EINO_EXT_SKILLS_DIR"))
 	if skillsDir == "" {
@@ -104,21 +116,24 @@ func resolveSkillsDir() (string, bool) {
 	return skillsDir, true
 }
 
-// approvalMiddleware intercepts calls to the answer_from_document tool and
-// pauses the agent with a human-approval interrupt before executing the RAG
-// workflow. The runner's CheckPointStore must be configured for this to work.
+// approvalMiddleware 是一个人工审批中间件。
+// 拦截 answer_from_document 工具调用，在执行 RAG 工作流之前暂停 Agent，
+// 等待用户通过 HTTP 接口提交审批决策后恢复执行。
+// 需要配合 CheckPointStore 使用以持久化中断状态。
 type approvalMiddleware[M adk.MessageType] struct {
 	*adk.TypedBaseChatModelAgentMiddleware[M]
 }
 
+// newApprovalMiddleware 创建审批中间件实例。
 func newApprovalMiddleware[M adk.MessageType]() adk.TypedChatModelAgentMiddleware[M] {
 	return &approvalMiddleware[M]{
 		TypedBaseChatModelAgentMiddleware: &adk.TypedBaseChatModelAgentMiddleware[M]{},
 	}
 }
 
-// WrapInvokableToolCall inserts an approval gate around the answer_from_document
-// tool. All other tools pass through unchanged.
+// WrapInvokableToolCall 为 answer_from_document 工具插入审批门控。
+// 首次调用时触发中断（StatefulInterrupt），恢复时检查审批结果决定是否执行。
+// 其他工具直接透传，不做任何处理。
 func (m *approvalMiddleware[M]) WrapInvokableToolCall(
 	_ context.Context,
 	endpoint adk.InvokableToolCallEndpoint,
@@ -147,7 +162,7 @@ func (m *approvalMiddleware[M]) WrapInvokableToolCall(
 			return fmt.Sprintf("tool '%s' disapproved", tCtx.Name), nil
 		}
 
-		// Re-interrupt if this is not the resume target (another tool was resumed instead).
+		// 若恢复目标不是本工具（其他工具被恢复），则再次触发中断。
 		isTarget, _, _ = tool.GetResumeContext[any](ctx)
 		if !isTarget {
 			return "", tool.StatefulInterrupt(ctx, &commontool.ApprovalInfo{

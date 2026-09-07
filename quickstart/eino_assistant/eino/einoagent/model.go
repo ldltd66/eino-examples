@@ -24,8 +24,10 @@ import (
 	"github.com/cloudwego/eino/components/model"
 )
 
+// newChatModel 创建聊天模型组件（ARK 豆包大模型）。
+// 模型名称与 API Key 从环境变量 ARK_CHAT_MODEL、ARK_API_KEY 读取。
 func newChatModel(ctx context.Context) (cm model.ChatModel, err error) {
-	// TODO Modify component configuration here.
+	// TODO 在此修改组件配置。
 	config := &ark.ChatModelConfig{
 		Model:  os.Getenv("ARK_CHAT_MODEL"),
 		APIKey: os.Getenv("ARK_API_KEY"),

@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// 本文件提供了 Agent 事件流的消费和展示辅助函数。
+// PrintAndCollect 函数从 Agent 事件流中读取事件并打印到控制台，
+// 同时收集助手回复文本和中断信息。
 package helpers
 
 import (
@@ -30,7 +33,7 @@ import (
 	"github.com/cloudwego/eino-examples/quickstart/chatwitheino/msgops"
 )
 
-// PrintOptions controls how PrintAndCollect renders agent events.
+// PrintOptions 控制 PrintAndCollect 如何渲染 Agent 事件。
 type PrintOptions struct {
 	ShowToolCalls    bool
 	ShowToolResults  bool
@@ -40,13 +43,19 @@ type PrintOptions struct {
 	Err              io.Writer
 }
 
-// PrintResult contains the assistant text collected from an event stream.
+// PrintResult 包含从事件流中收集到的助手回复文本与中断信息。
 type PrintResult struct {
 	AssistantText string
 	InterruptInfo *adk.InterruptInfo
 }
 
-// PrintAndCollect prints an agent event stream and returns the assistant text.
+// PrintAndCollect 消费并打印 Agent 事件流，同时收集助手回复文本。
+// 处理逻辑：
+//   - 工具结果事件：按 ShowToolResults 决定是否打印（结果超长时截断）
+//   - 流式消息：实时打印增量文本，并可选打印工具调用信息；遇到模型重试时
+//     回滚已打印内容等待重试后的新流
+//   - 非流式消息：整段打印
+//   - CaptureInterrupt 为真时捕获中断信息（审批等场景）不打印
 func PrintAndCollect[M adk.MessageType](
 	events *adk.AsyncIterator[*adk.TypedAgentEvent[M]],
 	opts PrintOptions,
@@ -163,8 +172,8 @@ func PrintAndCollect[M adk.MessageType](
 	}, nil
 }
 
-// Truncate shortens long strings for console output. JSON strings are compacted
-// first so tool results remain readable in narrow terminals.
+// Truncate 截断长字符串以适配控制台输出。
+// 对 JSON 字符串先做压缩（去掉多余空白），保证窄终端中工具结果仍然可读。
 func Truncate(s string, maxLen int) string {
 	if maxLen <= 0 {
 		return ""
@@ -179,6 +188,7 @@ func Truncate(s string, maxLen int) string {
 	return string(runes[:maxLen]) + "..."
 }
 
+// compactJSON 压缩 JSON 字符串为单行紧凑格式，非 JSON 输入返回空串。
 func compactJSON(s string) string {
 	var result bytes.Buffer
 	if err := json.Compact(&result, []byte(s)); err != nil {

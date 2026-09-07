@@ -20,8 +20,8 @@ package model
 type StepType string
 
 const (
-	Research   StepType = "research"
-	Processing StepType = "processing"
+	Research   StepType = "research"   // 调研型步骤：需要检索外部信息
+	Processing StepType = "processing" // 处理型步骤：基于已有信息直接处理
 )
 
 // Step 定义单个步骤的结构体

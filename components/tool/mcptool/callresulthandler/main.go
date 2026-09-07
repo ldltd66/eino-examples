@@ -14,6 +14,14 @@
  * limitations under the License.
  */
 
+// 本示例演示了如何使用 MCP（Model Context Protocol）工具的调用结果处理器。
+// 通过 ToolCallResultHandler 回调函数，可以在工具调用完成后对结果进行后处理，
+// 例如裁剪过长的内容以节省 Token 消耗。
+//
+// 示例场景：
+//   - web_search 工具返回包含 Summary 和 Details 的结果
+//   - 如果 Details 超过 1000 字符，则替换为更短的 Summary
+//   - 这样可以减少发送给 LLM 的 Token 数量，降低成本
 package main
 
 import (
@@ -28,10 +36,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// main function demonstrates how to use the tool call result handler.
 func main() {
-	// 1. Initialize context and get tools.
-	// The GetTools function is configured to use our custom toolCallResultHandler.
+	// 步骤 1：初始化上下文并获取工具列表
+	// GetTools 函数配置了自定义的 toolCallResultHandler
 	ctx := context.Background()
 	tools, err := GetTools(ctx)
 	if err != nil {
@@ -39,14 +46,14 @@ func main() {
 		return
 	}
 
-	// 2. Create a new ToolNode.
-	// A ToolNode is a component that can execute tool calls.
+	// 步骤 2：创建 ToolNode
+	// ToolNode 是一个可以执行工具调用的组件
 	tn, _ := compose.NewToolNode(ctx, &compose.ToolsNodeConfig{
 		Tools: tools,
 	})
 
-	// 3. Simulate a tool call message from an assistant.
-	// This message represents a request to call the 'web_search' tool.
+	// 步骤 3：模拟助手的工具调用消息
+	// 创建一个包含 web_search 工具调用的助手消息
 	msg := schema.AssistantMessage("call web_search tool", []schema.ToolCall{
 		{
 			ID: "1",
@@ -57,10 +64,9 @@ func main() {
 		},
 	})
 
-	// 4. Invoke the ToolNode.
-	// When tn.Invoke is called, it will execute the 'web_search' tool.
-	// After the tool returns a result, the toolCallResultHandler will be triggered
-	// to process the result before it is returned here.
+	// 步骤 4：调用 ToolNode 执行工具
+	// 调用时会触发 web_search 工具，工具返回结果后
+	// toolCallResultHandler 会对结果进行后处理
 	result, err := tn.Invoke(ctx, msg)
 	if err != nil {
 		fmt.Println(err)
@@ -69,67 +75,85 @@ func main() {
 	_ = result
 }
 
+// detailContent 是 web_search 工具返回内容的结构体。
+// 包含摘要（Summary）和详细信息（Details）两个字段。
 type detailContent struct {
-	Summary string
-	Details string
+	Summary string // 摘要信息，较短
+	Details string // 详细信息，可能很长
 }
 
+// webSearchTool 是 web_search 工具的名称常量
 const webSearchTool = "web_search"
 
-// toolCallResultHandler is a callback function that gets executed after a tool call.
-// It allows for the modification of the tool call's result before it's returned.
-// This can be useful for tailoring the output, or in this case,
-// condensing the result to save on token usage.
+// toolCallResultHandler 是工具调用结果的后处理回调函数。
+// 在工具调用完成后执行，可以对结果进行修改或过滤。
+//
+// 处理逻辑：
+//  1. 如果工具调用返回错误，直接返回错误信息
+//  2. 如果是 web_search 工具且内容超过 1000 字符，使用 Summary 替换 Details
+//
+// 参数：
+//   - ctx：上下文对象
+//   - name：工具名称
+//   - result：工具调用的原始结果
+//
+// 返回值：
+//   - *mcp.CallToolResult：处理后的工具调用结果
+//   - err：错误信息
 func toolCallResultHandler(ctx context.Context, name string, result *mcp.CallToolResult) (*mcp.CallToolResult, error) {
-	// First, check if the tool call resulted in an error.
+	// 检查工具调用是否返回错误
 	if result.IsError {
 		marshaledResult, err := sonic.MarshalString(result)
 		if err != nil {
 			return nil, err
 		}
-		// If there was an error, return it to be handled upstream.
+		// 返回格式化的错误信息
 		return nil, fmt.Errorf("failed to call official mcp tool, mcp server return error: %s", marshaledResult)
 	}
 
-	// We're specifically interested in post-processing the 'web_search' tool's output.
+	// 对 web_search 工具的输出进行后处理
 	if name == webSearchTool && len(result.Content) > 0 {
-		// The output format of the 'web_search' tool is known and consistent.
-		// It is expected to return a single content block, which is why we can safely access the first element.
+		// web_search 工具返回单个内容块
 		content := result.Content[0]
-		// We also know that the content will be of type TextContent.
+		// 内容类型为 TextContent，包含 JSON 格式的文本
 		if textContent, ok := content.(*mcp.TextContent); ok {
 			detailCt := detailContent{}
-			// The Text field contains a JSON string with 'Summary' and 'Details'. We unmarshal it.
+			// 解析 JSON 内容为 detailContent 结构体
 			err := sonic.UnmarshalString(textContent.Text, &detailCt)
 			if err != nil {
 				return nil, err
 			}
 
-			// To reduce token consumption for the language model, if the 'Details' are too long (over 1000 chars),
-			// we replace the content with the shorter 'Summary'.
+			// 如果详细内容超过 1000 字符，使用摘要替代，以节省 Token 消耗
 			if len(detailCt.Details) > 1000 {
-				textContent.Text = detailCt.Summary
+				textContent.Text = detailCt.Summary // 使用简短的摘要
 			} else {
-				textContent.Text = detailCt.Details
+				textContent.Text = detailCt.Details // 内容不长，使用完整详情
 			}
 
-			// Update the result content with the potentially modified text.
+			// 更新结果内容
 			result.Content[0] = textContent
 		}
 	}
 
-	// Return the (possibly modified) result.
+	// 返回处理后的结果
 	return result, nil
 }
 
-// GetTools initializes and returns a list of tools.
-// It hooks in the toolCallResultHandler to process the results of any tool calls.
+// GetTools 初始化并返回 MCP 工具列表。
+// 配置了自定义的 ToolCallResultHandler 来处理工具调用结果。
+//
+// 参数：
+//   - ctx：上下文对象
+//
+// 返回值：
+//   - []tool.BaseTool：工具列表
+//   - err：错误信息
 func GetTools(ctx context.Context) ([]tool.BaseTool, error) {
-	// officialmcp.GetTools is used to get the official MCP tools.
-	// We provide a custom configuration to it.
+	// 使用 officialmcp.GetTools 获取 MCP 工具
+	// 通过 Config.ToolCallResultHandler 注册结果处理器
 	tools, err := officialmcp.GetTools(ctx, &officialmcp.Config{
-		// ToolCallResultHandler is a field in the config that takes a function.
-		// This function will be called with the result of every tool call.
+		// ToolCallResultHandler 会在每次工具调用完成后执行
 		ToolCallResultHandler: toolCallResultHandler,
 	})
 	if err != nil {

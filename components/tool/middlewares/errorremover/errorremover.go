@@ -14,8 +14,20 @@
  * limitations under the License.
  */
 
-// This example shows how to configure the errorremover middleware on a ToolsNode
-// to catch errors during local tool invocation and return custom information.
+// Package errorremover 提供了一个工具中间件，用于捕获工具调用过程中的错误，
+// 并将错误转换为自定义的成功消息返回。
+//
+// 核心功能：
+//   - 捕获工具调用过程中的错误
+//   - 将错误格式化为描述性消息
+//   - 返回为成功的 ToolOutput，避免错误向上传播
+//   - 支持 Invokable 和 Streamable 两种工具调用模式
+//
+// 使用场景：
+//   - 当工具调用失败时，希望返回一个友好的错误描述而非传播错误
+//   - 需要在工具调用失败时提供降级响应
+//
+// 注意：中间件中的 InterruptRerunError 会被特殊处理，不会被捕获。
 // Run: go run ./components/tool/middlewares/errorremover/example
 
 package errorremover
@@ -28,64 +40,50 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
-// removeErrorHandler is an error handler function that generates a string
-// describing the error that occurred during a tool call.
+// removeErrorHandler 是错误处理函数，生成描述错误的字符串消息。
+// 格式为 "Failed to call tool '{工具名}', error message: '{错误信息}'"。
 func removeErrorHandler(ctx context.Context, in *compose.ToolInput, err error) string {
-	// Formats the error message to include the tool name and the specific error content.
 	return fmt.Sprintf("Failed to call tool '%s', error message: '%s'", in.Name, err.Error())
 }
 
-// Invokable creates a middleware endpoint for non-streaming (invokable) tools.
-// It intercepts the tool's execution. If the tool returns an error, it calls the
-// error handler and returns its result as a successful ToolOutput,
-// effectively suppressing the original error.
+// Invokable 为非流式工具创建中间件端点，捕获错误并返回自定义成功消息。
 func Invokable(next compose.InvokableToolEndpoint) compose.InvokableToolEndpoint {
 	return func(ctx context.Context, in *compose.ToolInput) (*compose.ToolOutput, error) {
-		// Proceed with the next middleware or the actual tool execution.
+		// 执行下一个中间件或实际工具
 		output, err := next(ctx, in)
-		// If an error occurs during execution.
 		if err != nil {
+			// InterruptRerunError 是特殊的重试错误，不应被捕获
 			if _, ok := compose.IsInterruptRerunError(err); ok {
 				return nil, err
 			}
-			// Generate a custom error message using removeErrorHandler.
+			// 生成自定义错误消息并包装为成功的输出
 			result := removeErrorHandler(ctx, in, err)
-			// Wrap the custom message in a successful ToolOutput and return it,
-			// with the error itself set to nil.
 			return &compose.ToolOutput{Result: result}, nil
 		}
-		// If there was no error, return the original output.
 		return output, nil
 	}
 }
 
-// Streamable creates a middleware endpoint for streaming tools.
-// It intercepts the tool's execution. If the tool returns an error, it calls the
-// error handler and returns its result as a new stream containing a single successful item.
-// This effectively replaces the error with a successful stream output.
+// Streamable 为流式工具创建中间件端点，捕获错误并返回包含自定义消息的流。
 func Streamable(next compose.StreamableToolEndpoint) compose.StreamableToolEndpoint {
 	return func(ctx context.Context, in *compose.ToolInput) (*compose.StreamToolOutput, error) {
-		// Proceed with the next middleware or the actual tool execution.
+		// 执行下一个中间件或实际工具
 		streamOutput, err := next(ctx, in)
-		// If an error occurs during execution.
 		if err != nil {
+			// InterruptRerunError 是特殊的重试错误，不应被捕获
 			if _, ok := compose.IsInterruptRerunError(err); ok {
 				return nil, err
 			}
-			// Generate a custom error message using removeErrorHandler.
+			// 生成自定义错误消息并包装为成功的流输出
 			result := removeErrorHandler(ctx, in, err)
-			// Return the new stream as a successful output.
 			return &compose.StreamToolOutput{Result: schema.StreamReaderFromArray([]string{result})}, nil
-
 		}
-		// If there was no error, return the original stream output.
 		return streamOutput, nil
 	}
 }
 
-// Middleware constructs and returns a compose.ToolMiddleware.
-// This middleware is designed to catch errors from tool executions and replace them
-// with a custom, successful output.
+// Middleware 构建并返回一个完整的 ToolMiddleware。
+// 该中间件用于捕获工具执行中的错误，并将它们替换为成功的输出。
 func Middleware() compose.ToolMiddleware {
 	return compose.ToolMiddleware{Invokable: Invokable, Streamable: Streamable}
 }

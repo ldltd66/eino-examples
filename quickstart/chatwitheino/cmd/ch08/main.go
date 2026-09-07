@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// ch08 是 Eino ADK 入门示例：RAG（检索增强生成）。
+// 在中断/恢复的基础上，增加了 answer_from_document RAG 工具。
+// 该工具使用 compose.Workflow 实现文档加载、分块、评分、过滤、合成的完整 RAG 流水线。
 package main
 
 import (
@@ -59,7 +62,7 @@ func main() {
 
 	ctx := context.Background()
 
-	// Setup CozeLoop tracing (optional)
+	// 可选：配置 CozeLoop 链路追踪
 	cozeloopApiToken := os.Getenv("COZELOOP_API_TOKEN")
 	cozeloopWorkspaceID := os.Getenv("COZELOOP_WORKSPACE_ID")
 	if cozeloopApiToken != "" && cozeloopWorkspaceID != "" {
@@ -128,7 +131,7 @@ Always use absolute paths when calling filesystem tools.`, projectRoot, projectR
 		os.Exit(1)
 	}
 
-	// Build RAG tool
+	// 构建 RAG 工具
 	ragTool, err := rag.BuildTool[M](ctx, cm)
 	if err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, fmt.Errorf("build rag tool: %w", err))

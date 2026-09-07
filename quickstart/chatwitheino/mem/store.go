@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// 本文件提供了基于 JSONL 文件的会话持久化存储实现。
+// 每个会话保存为一个同名的 .jsonl 文件，首行为包含元信息的表头，
+// 后续每行为一条消息记录。支持会话的创建、加载、追加、删除和列表查询。
 package mem
 
 import (
@@ -31,14 +34,14 @@ import (
 	"github.com/cloudwego/eino-examples/quickstart/chatwitheino/msgops"
 )
 
-// SessionMeta provides summary info for the session list.
+// SessionMeta 提供会话列表所需的摘要信息（ID、标题、创建时间）。
 type SessionMeta struct {
 	ID        string    `json:"id"`
 	Title     string    `json:"title"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// Session holds the in-memory state for a single conversation.
+// Session 保存单个会话的内存状态（消息列表、待审批中断 ID、A2UI 槽位索引）。
 type Session[M adk.MessageType] struct {
 	ID        string
 	CreatedAt time.Time
@@ -46,39 +49,40 @@ type Session[M adk.MessageType] struct {
 	filePath           string
 	mu                 sync.Mutex
 	messages           []M
-	pendingInterruptID string // non-empty while the agent is paused awaiting human approval
-	msgIdx             int    // A2UI component slot index at the point of last interrupt
+	pendingInterruptID string // Agent 暂停等待人工审批期间非空
+	msgIdx             int    // 上次中断时点对应的 A2UI 组件槽位索引
 }
 
-// SetPendingInterruptID saves the interrupt ID so the approve endpoint can resume it.
+// SetPendingInterruptID 保存中断 ID，供审批接口后续恢复该中断时使用。
 func (s *Session[M]) SetPendingInterruptID(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pendingInterruptID = id
 }
 
-// GetPendingInterruptID returns the stored interrupt ID, or "" if none is pending.
+// GetPendingInterruptID 返回待处理的中断 ID，没有则为空字符串。
 func (s *Session[M]) GetPendingInterruptID() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.pendingInterruptID
 }
 
-// SetMsgIdx stores the A2UI component slot counter so a resume can continue from it.
+// SetMsgIdx 记录 A2UI 组件槽位计数器，使恢复对话时能续接渲染位置。
 func (s *Session[M]) SetMsgIdx(idx int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.msgIdx = idx
 }
 
-// GetMsgIdx returns the stored component slot counter.
+// GetMsgIdx 返回已存储的组件槽位计数器。
 func (s *Session[M]) GetMsgIdx() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.msgIdx
 }
 
-// Append adds a message to memory and persists it to disk.
+// Append 把一条消息加入内存并持久化到磁盘。
+// 存储前会先用 NormalizeForSession 进行会话规范化（如合并流式推理块）。
 func (s *Session[M]) Append(msg M) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -101,7 +105,7 @@ func (s *Session[M]) Append(msg M) error {
 	return err
 }
 
-// GetMessages returns a snapshot of all messages.
+// GetMessages 返回全部消息的快照（副本）。
 func (s *Session[M]) GetMessages() []M {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -111,7 +115,7 @@ func (s *Session[M]) GetMessages() []M {
 	return result
 }
 
-// Title derives a display title from the first user message.
+// Title 从第一条用户消息推导会话展示标题（超长截断为 60 字符）。
 func (s *Session[M]) Title() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -128,12 +132,12 @@ func (s *Session[M]) Title() string {
 	return "New Session"
 }
 
-// Store manages persisted sessions backed by JSONL files.
+// Store 管理由 JSONL 文件持久化的会话。
 //
-// File format:
+// 文件格式：
 //
-//	{"type":"session","id":"...","created_at":"...","message_kind":"agentic"}   ← header (line 1)
-//	{"role":"user","content_blocks":[...]}                                      ← message (lines 2+)
+//	{"type":"session","id":"...","created_at":"...","message_kind":"agentic"}   ← 表头（第 1 行）
+//	{"role":"user","content_blocks":[...]}                                      ← 消息记录（第 2 行起）
 type Store[M adk.MessageType] struct {
 	dir   string
 	kind  msgops.Kind
@@ -141,7 +145,7 @@ type Store[M adk.MessageType] struct {
 	cache map[string]*Session[M]
 }
 
-// NewStore creates a new Store backed by the given directory (created if absent).
+// NewStore 创建基于指定目录（不存在则创建）的会话存储。
 func NewStore[M adk.MessageType](dir string) (*Store[M], error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("failed to create session dir: %w", err)
@@ -153,7 +157,7 @@ func NewStore[M adk.MessageType](dir string) (*Store[M], error) {
 	}, nil
 }
 
-// GetOrCreate returns the session for id, creating it if it does not exist.
+// GetOrCreate 返回指定会话，不存在时自动创建。
 func (s *Store[M]) GetOrCreate(id string) (*Session[M], error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -181,7 +185,7 @@ func (s *Store[M]) GetOrCreate(id string) (*Session[M], error) {
 	return sess, nil
 }
 
-// List returns metadata for all known sessions.
+// List 返回所有已知会话的元信息列表（用于会话列表页）。
 func (s *Store[M]) List() ([]SessionMeta, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -212,7 +216,7 @@ func (s *Store[M]) List() ([]SessionMeta, error) {
 	return metas, nil
 }
 
-// Delete removes the session file and evicts it from the cache.
+// Delete 删除会话文件并从缓存中移除。
 func (s *Store[M]) Delete(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -225,7 +229,7 @@ func (s *Store[M]) Delete(id string) error {
 	return nil
 }
 
-// sessionHeader is the first JSONL line in every session file.
+// sessionHeader 是每个会话文件的第一行 JSONL 记录。
 type sessionHeader struct {
 	Type        string      `json:"type"`
 	ID          string      `json:"id"`
@@ -233,6 +237,7 @@ type sessionHeader struct {
 	MessageKind msgops.Kind `json:"message_kind,omitempty"`
 }
 
+// createSession 创建一个新的会话文件并初始化 Session 对象。
 func createSession[M adk.MessageType](id, filePath string) (*Session[M], error) {
 	header := sessionHeader{
 		Type:        "session",
@@ -255,6 +260,8 @@ func createSession[M adk.MessageType](id, filePath string) (*Session[M], error) 
 	}, nil
 }
 
+// loadSession 从 JSONL 文件加载会话数据，解析首行表头和后续消息记录。
+// 消息类型不匹配时会报错；对格式错误的消息行则跳过不处理。
 func loadSession[M adk.MessageType](filePath string) (*Session[M], error) {
 	f, err := os.Open(filePath)
 	if err != nil {
@@ -264,7 +271,7 @@ func loadSession[M adk.MessageType](filePath string) (*Session[M], error) {
 
 	scanner := bufio.NewScanner(f)
 
-	// First line: header
+	// 第一行：头部
 	if !scanner.Scan() {
 		return nil, fmt.Errorf("empty session file: %s", filePath)
 	}
@@ -283,7 +290,7 @@ func loadSession[M adk.MessageType](filePath string) (*Session[M], error) {
 		messages:  make([]M, 0),
 	}
 
-	// Remaining lines: messages
+	// 其余行：消息
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
@@ -291,7 +298,7 @@ func loadSession[M adk.MessageType](filePath string) (*Session[M], error) {
 		}
 		msg, err := msgops.UnmarshalMessage[M]([]byte(line))
 		if err != nil {
-			continue // skip malformed lines
+			continue // 跳过格式错误的行
 		}
 		sess.messages = append(sess.messages, msgops.NormalizeForSession(msg))
 	}

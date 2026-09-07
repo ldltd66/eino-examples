@@ -14,6 +14,10 @@
  * limitations under the License.
  */
 
+// 本文件演示了 Eino 的 ChatTemplate（聊天模板）功能。
+// 通过模板可以灵活地组装系统消息、对话历史和用户输入，
+// 支持 FString 格式的变量占位符，实现消息的动态生成。
+
 package main
 
 import (
@@ -24,6 +28,11 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+// createTemplate 创建一个聊天消息模板，使用 FString 格式。
+// 模板包含三部分：
+//   - 系统消息：通过 {role} 和 {style} 变量定义角色和语气风格
+//   - 对话历史占位符：chat_history 可选字段，支持多轮对话上下文
+//   - 用户消息：通过 {question} 变量传入用户问题
 func createTemplate() prompt.ChatTemplate {
 	// 创建模板，使用 FString 格式
 	return prompt.FromMessages(schema.FString,
@@ -38,6 +47,9 @@ func createTemplate() prompt.ChatTemplate {
 	)
 }
 
+// createMessagesFromTemplate 使用模板填充变量值，生成最终的对话消息列表。
+// 演示了如何将角色、语气、问题和对话历史传入模板，
+// 输出为一个完整的 []*schema.Message 消息列表，可直接传给 LLM 调用。
 func createMessagesFromTemplate() []*schema.Message {
 	template := createTemplate()
 

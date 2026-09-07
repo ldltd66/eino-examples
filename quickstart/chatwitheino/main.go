@@ -14,6 +14,10 @@
  * limitations under the License.
  */
 
+// 本文件是 chatwitheino 示例的入口程序。
+// 基于 ADK (Agent Development Kit) 构建了一个完整的聊天 Agent 服务。
+// 支持多种消息类型（Message / AgenticMessage），可选集成 CozeLoop 链路追踪，
+// 通过 HTTP 服务器提供会话管理、流式对话、人工审批中断/恢复等能力。
 package main
 
 import (
@@ -38,9 +42,9 @@ import (
 func main() {
 	ctx := context.Background()
 
-	// setup cozeloop tracing (optional)
-	// COZELOOP_WORKSPACE_ID=your workspace id
-	// COZELOOP_API_TOKEN=your token
+	// 配置 CozeLoop 链路追踪（可选）
+	// COZELOOP_WORKSPACE_ID=你的工作空间 ID
+	// COZELOOP_API_TOKEN=你的访问令牌
 	cozeloopApiToken := os.Getenv("COZELOOP_API_TOKEN")
 	cozeloopWorkspaceID := os.Getenv("COZELOOP_WORKSPACE_ID")
 	if cozeloopApiToken != "" && cozeloopWorkspaceID != "" {
@@ -66,12 +70,15 @@ func main() {
 	}
 }
 
+// runTyped 是泛型入口，根据消息类型 M 构建 Agent 并启动 HTTP 服务。
+// M 为 *schema.Message 或 *schema.AgenticMessage，由 MESSAGE_KIND 环境变量决定。
 func runTyped[M adk.MessageType](ctx context.Context) {
 	agent, err := buildAgentTyped[M](ctx)
 	if err != nil {
 		log.Fatalf("failed to build agent: %v", err)
 	}
 
+	// 使用内存存储保存 Agent 执行过程中的检查点（用于中断/恢复）
 	checkpointStore := adkstore.NewInMemoryStore()
 
 	sessionDir := msgops.DefaultSessionDir(msgops.KindOf[M]())
@@ -95,8 +102,8 @@ func runTyped[M adk.MessageType](ctx context.Context) {
 
 	projectRoot := os.Getenv("PROJECT_ROOT")
 	if projectRoot == "" {
-		// Default: the directory from which the binary is run.
-		// Override with PROJECT_ROOT=/path/to/repo to give the agent full codebase access.
+		// 默认取程序启动目录；可通过 PROJECT_ROOT=/path/to/repo 覆盖，
+		// 让 Agent 获得整个代码库的访问权限。
 		if cwd, err := os.Getwd(); err == nil {
 			projectRoot = cwd
 		}
@@ -106,8 +113,8 @@ func runTyped[M adk.MessageType](ctx context.Context) {
 	}
 	log.Printf("project root: %s", projectRoot)
 
-	// EXAMPLES_DIR points to the root of the eino-examples repository.
-	// Defaults to PROJECT_ROOT/examples if that directory exists, otherwise PROJECT_ROOT.
+	// EXAMPLES_DIR 指向 eino-examples 仓库根目录。
+	// 默认优先取 PROJECT_ROOT/examples（若存在），否则取 PROJECT_ROOT。
 	examplesDir := os.Getenv("EXAMPLES_DIR")
 	if examplesDir == "" {
 		candidate := filepath.Join(projectRoot, "examples")

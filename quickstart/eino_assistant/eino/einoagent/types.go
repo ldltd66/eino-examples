@@ -18,6 +18,8 @@ package einoagent
 
 import "github.com/cloudwego/eino/schema"
 
+// UserMessage 是 EinoAgent 图的统一入口消息类型。
+// ID 会话/用户标识，Query 用户本次输入，History 该会话的历史消息列表。
 type UserMessage struct {
 	ID      string            `json:"id"`
 	Query   string            `json:"query"`

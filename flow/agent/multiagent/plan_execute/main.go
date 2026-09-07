@@ -122,6 +122,7 @@ func main() {
 	time.Sleep(3 * time.Second) // 确保trace上报后再结束
 }
 
+// coloredString 表示一段带 ANSI 颜色的文本，用于拼接后输出到终端。
 type coloredString struct {
 	str  string
 	code string
@@ -136,9 +137,12 @@ type intermediateOutputPrinter struct {
 	wg               sync.WaitGroup
 }
 
+// newIntermediateOutputPrinter 创建中间结果打印器，初始化三个智能体的"推理阶段"标记为 false。
+// 返回值: 初始化好的打印器实例
 func newIntermediateOutputPrinter() *intermediateOutputPrinter {
 	return &intermediateOutputPrinter{
 		ch: make(chan coloredString),
+		// 每个智能体最初都处于"待输出"状态，尚未进入推理阶段
 		agentReasoning: map[string]bool{
 			nodeKeyPlanner:  false,
 			nodeKeyExecutor: false,
@@ -147,6 +151,7 @@ func newIntermediateOutputPrinter() *intermediateOutputPrinter {
 	}
 }
 
+// printStream 启动一个 goroutine 异步消费 coloredString 通道，并把内容（含颜色码）输出到终端。
 func (s *intermediateOutputPrinter) printStream() {
 	go func() {
 		for m := range s.ch {
@@ -155,6 +160,12 @@ func (s *intermediateOutputPrinter) printStream() {
 	}()
 }
 
+// toCallbackHandler 将打印器的回调方法转换为 eino 框架的 Handler 并返回。
+// 监听两类事件：
+//   - ChatModel 流式输出结束（OnEndWithStreamOutput）：打印模型的推理/回答
+//   - Tool 调用开始/结束（OnStart/OnEnd）：打印工具调用信息与返回结果
+//
+// 返回值: 可注入到 compose 调用的 callback handler
 func (s *intermediateOutputPrinter) toCallbackHandler() callbacks2.Handler {
 	return callbacks.NewHandlerHelper().ChatModel(&callbacks.ModelCallbackHandler{
 		OnEndWithStreamOutput: s.onChatModelEndWithStreamOutput,
@@ -164,6 +175,7 @@ func (s *intermediateOutputPrinter) toCallbackHandler() callbacks2.Handler {
 	}).Handler()
 }
 
+// wait 阻塞等待所有已注册的输出处理 goroutine 完成。
 func (s *intermediateOutputPrinter) wait() {
 	s.wg.Wait()
 }

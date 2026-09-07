@@ -14,6 +14,10 @@
  * limitations under the License.
  */
 
+// 本文件封装了 OpenAI 兼容模型的创建逻辑。
+// 通过环境变量配置 API 密钥、模型名称和服务端地址，
+// 兼容 OpenAI 官方 API 及其他兼容接口的服务（如 Azure OpenAI、代理服务等）。
+
 package main
 
 import (
@@ -25,6 +29,9 @@ import (
 	"github.com/cloudwego/eino/components/model"
 )
 
+// createOpenAIChatModel 创建并返回一个 OpenAI 兼容的聊天模型实例。
+// 从环境变量读取配置：OPENAI_API_KEY、OPENAI_MODEL_NAME、OPENAI_BASE_URL。
+// 返回值实现了 model.ToolCallingChatModel 接口，支持工具调用能力。
 func createOpenAIChatModel(ctx context.Context) model.ToolCallingChatModel {
 	key := os.Getenv("OPENAI_API_KEY")
 	modelName := os.Getenv("OPENAI_MODEL_NAME")

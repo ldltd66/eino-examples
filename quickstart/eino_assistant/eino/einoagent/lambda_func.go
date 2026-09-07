@@ -21,12 +21,14 @@ import (
 	"time"
 )
 
-// newLambda component initialization function of node 'InputToQuery' in graph 'EinoAgent'
+// newLambda 是图 'EinoAgent' 中 'InputToQuery' 节点的 Lambda 函数。
+// 从 UserMessage 中取出用户本次的查询文本，作为检索（RAG）的输入。
 func newLambda(ctx context.Context, input *UserMessage, opts ...any) (output string, err error) {
 	return input.Query, nil
 }
 
-// newLambda2 component initialization function of node 'InputToHistory' in graph 'EinoAgent'
+// newLambda2 是图 'EinoAgent' 中 'InputToHistory' 节点的 Lambda 函数。
+// 组装聊天模板所需的变量：当前问题内容、历史对话以及当前时间。
 func newLambda2(ctx context.Context, input *UserMessage, opts ...any) (output map[string]any, err error) {
 	return map[string]any{
 		"content": input.Query,

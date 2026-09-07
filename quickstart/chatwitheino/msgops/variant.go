@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+// 本文件提供消息变体（TypedMessageVariant）的操作函数。
+// 包括消息判空、角色标签、工具结果检测、流式块合并和 JSONL 反序列化等通用操作。
 package msgops
 
 import (
@@ -27,13 +29,13 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
-// IsNil reports whether a generic message value is nil.
+// IsNil 判断泛型消息值是否为 nil。
 func IsNil[M adk.MessageType](msg M) bool {
 	var zero M
 	return any(msg) == any(zero)
 }
 
-// VariantRoleLabel returns a display label without consuming a stream.
+// VariantRoleLabel 返回消息变体的可读角色标签（如 "You"、"Agent"、"Tool"），不消费流。
 func VariantRoleLabel[M adk.MessageType](mv *adk.TypedMessageVariant[M]) string {
 	if mv == nil {
 		return "Agent"
@@ -64,7 +66,7 @@ func VariantRoleLabel[M adk.MessageType](mv *adk.TypedMessageVariant[M]) string 
 	}
 }
 
-// VariantIsToolResult reports whether a message variant carries tool output.
+// VariantIsToolResult 判断消息变体是否携带工具执行结果。
 func VariantIsToolResult[M adk.MessageType](mv *adk.TypedMessageVariant[M]) bool {
 	if mv == nil {
 		return false
@@ -84,7 +86,7 @@ func VariantIsToolResult[M adk.MessageType](mv *adk.TypedMessageVariant[M]) bool
 	return mv.AgenticRole == schema.AgenticRoleTypeUser
 }
 
-// DrainToolResult consumes a tool-result variant and returns its text and call ID.
+// DrainToolResult 消费工具结果变体，返回其文本内容、调用 ID 和工具名称。
 func DrainToolResult[M adk.MessageType](mv *adk.TypedMessageVariant[M]) (content, id, name string) {
 	if mv == nil {
 		return "", "", ""
@@ -133,9 +135,8 @@ func DrainToolResult[M adk.MessageType](mv *adk.TypedMessageVariant[M]) (content
 	return content, id, name
 }
 
-// ConcatChunks merges streaming message chunks using the official Eino schema
-// helpers. For AgenticMessage this preserves reasoning blocks and reasoning
-// signatures emitted by the model convertors.
+// ConcatChunks 使用 Eino 官方 schema 辅助函数合并流式消息块。
+// 对于 AgenticMessage，会保留推理块（Reasoning）和推理签名等结构化数据。
 func ConcatChunks[M adk.MessageType](chunks []M) (M, error) {
 	var zero M
 	if len(chunks) == 0 {
@@ -176,7 +177,7 @@ func ConcatChunks[M adk.MessageType](chunks []M) (M, error) {
 	return any(merged).(M), nil
 }
 
-// UnmarshalMessage unmarshals one JSONL message line into M.
+// UnmarshalMessage 将一行 JSONL 数据反序列化为泛型消息 M。
 func UnmarshalMessage[M adk.MessageType](data []byte) (M, error) {
 	if KindOf[M]() == KindAgentic {
 		var msg schema.AgenticMessage

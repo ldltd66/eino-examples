@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// 本文件封装了多种 ChatModel 提供方的创建逻辑。
+// 通过环境变量 MODEL_TYPE 切换不同的模型提供方（OpenAI / Ark / AgenticOpenAI / AgenticArk），
+// 同时支持传统 Message 和 AgenticMessage 两种消息类型。
 package chatmodel
 
 import (
@@ -33,9 +36,9 @@ import (
 	arkModel "github.com/volcengine/volcengine-go-sdk/service/arkruntime/model"
 )
 
-// NewModel creates a model matching M. The caller chooses the concrete message
-// type at the boundary; MODEL_TYPE still selects the provider (OpenAI by
-// default, Ark when MODEL_TYPE=ark).
+// NewModel 根据泛型参数 M 创建匹配的模型实例。
+// 当 M 为 *schema.AgenticMessage 时创建 AgenticModel，否则创建 ToolCallingChatModel。
+// 调用方通过泛型选择消息类型边界，MODEL_TYPE 环境变量选择具体的模型提供方。
 func NewModel[M adk.MessageType](ctx context.Context) (einomodel.BaseModel[M], error) {
 	var zero M
 	switch any(zero).(type) {
@@ -54,6 +57,8 @@ func NewModel[M adk.MessageType](ctx context.Context) (einomodel.BaseModel[M], e
 	}
 }
 
+// newChatModel 创建传统的 ToolCallingChatModel 实例。
+// 根据 MODEL_TYPE 环境变量选择 OpenAI 或 Ark 提供方。
 func newChatModel(ctx context.Context) (einomodel.ToolCallingChatModel, error) {
 	modelType := strings.ToLower(os.Getenv("MODEL_TYPE"))
 	if modelType == "ark" {
@@ -75,6 +80,8 @@ func newChatModel(ctx context.Context) (einomodel.ToolCallingChatModel, error) {
 	})
 }
 
+// newAgenticModel 创建支持 Agentic API 的模型实例（支持推理块、结构化输出等高级特性）。
+// 默认超时时间为 3 分钟，适用于需要较长时间推理的复杂 Agent 场景。
 func newAgenticModel(ctx context.Context) (einomodel.AgenticModel, error) {
 	modelType := strings.ToLower(os.Getenv("MODEL_TYPE"))
 	timeout := 3 * time.Minute
@@ -99,6 +106,7 @@ func newAgenticModel(ctx context.Context) (einomodel.AgenticModel, error) {
 	})
 }
 
+// firstEnv 返回第一个非空的环境变量值，用于支持多个可能的环境变量名称。
 func firstEnv(names ...string) string {
 	for _, name := range names {
 		if value := strings.TrimSpace(os.Getenv(name)); value != "" {

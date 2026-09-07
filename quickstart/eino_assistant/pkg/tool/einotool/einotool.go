@@ -14,6 +14,12 @@
  * limitations under the License.
  */
 
+// 本包实现"Eino 助手"工具，作为 Agent 可调用的一个 BaseTool。
+// 支持四类动作：
+//   - get_example_project: 获取 eino-examples 中示例项目的地址
+//   - get_github_repo:     获取 eino / eino-ext / eino-examples 仓库地址
+//   - get_doc_url:         获取 Eino 官方文档指定章节地址
+//   - init_template:       根据模板在本地生成项目骨架文件（模板由 embed 内嵌）
 package einotool
 
 import (
@@ -37,14 +43,17 @@ action:
 - init_template: init the eino project template, to create files from template
 `
 
+// EinoAssistantToolImpl 是 Eino 助手工具的实现体，持有配置。
 type EinoAssistantToolImpl struct {
 	config *EinoAssistantToolConfig
 }
 
+// EinoAssistantToolConfig 配置工具；BaseDir 是生成模板项目的目标根目录。
 type EinoAssistantToolConfig struct {
 	BaseDir string
 }
 
+// defaultEinoAssistantToolConfig 返回默认配置，模板生成到 ./data/eino。
 func defaultEinoAssistantToolConfig(ctx context.Context) (*EinoAssistantToolConfig, error) {
 	config := &EinoAssistantToolConfig{
 		BaseDir: "./data/eino",
@@ -52,6 +61,7 @@ func defaultEinoAssistantToolConfig(ctx context.Context) (*EinoAssistantToolConf
 	return config, nil
 }
 
+// NewEinoAssistantTool 创建 Eino 助手工具，config 为空时使用默认配置。
 func NewEinoAssistantTool(ctx context.Context, config *EinoAssistantToolConfig) (tn tool.BaseTool, err error) {
 	if config == nil {
 		config, err = defaultEinoAssistantToolConfig(ctx)
@@ -97,10 +107,12 @@ var (
 	}
 )
 
+// ToEinoTool 通过结构推断（InferTool）把 Invoke 方法包装为标准的 BaseTool。
 func (e *EinoAssistantToolImpl) ToEinoTool() (tool.BaseTool, error) {
 	return utils.InferTool("eino_tool", desc, e.Invoke)
 }
 
+// Invoke 分发执行请求的动作：查询示例/仓库/文档 URL，或从内嵌模板生成项目骨架。
 func (e *EinoAssistantToolImpl) Invoke(ctx context.Context, req *EinoToolRequest) (res *EinoToolResponse, err error) {
 	res = &EinoToolResponse{}
 
@@ -135,21 +147,21 @@ func (e *EinoAssistantToolImpl) Invoke(ctx context.Context, req *EinoToolRequest
 
 		baseDir := e.config.BaseDir
 		for _, file := range templateURL {
-			// Read template file
+			// 读取模板文件
 			content, err := templateFS.ReadFile(filepath.Join("templates", file))
 			if err != nil {
 				res.Error = "failed to read template file: " + err.Error()
 				return res, nil
 			}
 
-			// Create target directory
+			// 创建目标目录
 			targetPath := filepath.Join(baseDir, file)
 			if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
 				res.Error = "failed to create directory: " + err.Error()
 				return res, nil
 			}
 
-			// Write file
+			// 写入文件
 			if err := os.WriteFile(targetPath, content, 0o644); err != nil {
 				res.Error = "failed to write file: " + err.Error()
 				return res, nil
@@ -168,6 +180,7 @@ func (e *EinoAssistantToolImpl) Invoke(ctx context.Context, req *EinoToolRequest
 	return res, nil
 }
 
+// EinoToolAction 表示 Eino 助手工具支持的请求动作类型。
 type EinoToolAction string
 
 const (
@@ -177,6 +190,7 @@ const (
 	EinoToolActionInitTemplate      EinoToolAction = "init_template"       // 初始化项目模板
 )
 
+// EinoToolRequest 是工具的请求结构，jsonschema 描述用于让模型理解参数含义。
 type EinoToolRequest struct {
 	Action       EinoToolAction `json:"action" jsonschema_description:"'The action of the request',enum=get_example_project,enum=get_github_repo,enum=get_doc_url,enum=init_template"`
 	ExampleType  string         `json:"example_type,omitempty" jsonschema_description:"'The type of the example project, only for action: get_example_project',enum=agent,enum=components,enum=graph,enum=quickstart"`
@@ -185,6 +199,7 @@ type EinoToolRequest struct {
 	TemplateType string         `json:"template_type,omitempty" jsonschema_description:"'The template of the project, only for action: init_template',enum=react_agent,enum=simple_llm,enum=http_agent"`
 }
 
+// EinoToolResponse 是工具的响应结构，Message 携带结果信息，Error 携带错误描述。
 type EinoToolResponse struct {
 	Message string `json:"message" jsonschema_description:"The message of the response"`
 	Error   string `json:"error" jsonschema_description:"The error of the response"`

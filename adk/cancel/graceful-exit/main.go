@@ -81,6 +81,28 @@
 // Press Ctrl-C while the agent is working to trigger the cancel. WithRecursive
 // ensures the cancel reaches whichever agent layer is active. The program will
 // print the cancel info, then automatically resume and complete the task.
+
+// 文件功能说明（中文补充）：
+// 本示例演示 ADK 的"取消（Cancel）机制"与"从检查点恢复"：
+//  1. 使用 adk.WithCancel() 得到 cancelOpt（挂到 Runner.Run 上启用取消）与 cancelFn（触发取消）。
+//  2. 捕捉系统中断信号（Ctrl-C / SIGINT / SIGTERM），收到信号后以 CancelAfterChatModel 模式、
+//     WithRecursive 递归传播、30 秒超时升级这三种配置发起优雅取消：
+//     - CancelAfterChatModel：等待当前 ChatModel 调用结束（安全点）后再取消；
+//     - WithRecursive：把取消递归传播到嵌套在 AgentTool 里的子代理，任何一层先到达安全点即触发取消；
+//     - WithAgentCancelTimeout：30 秒内未到安全点则升级为 CancelImmediate 强制中断。
+//     取消时若配置了 CheckPointStore，会自动保存检查点。
+//  3. 第一阶段运行结束后，用同一个 CheckPointStore 新建 Runner，通过 Runner.Resume 从检查点
+//     恢复执行，代理从上一次被中断的那一层（根代理或子代理）继续完成任务。
+//
+// 代理拓扑（两层嵌套）：
+//
+//	researcher（根代理，ChatModel → search_web / analyst_tool）
+//	  └── analyst（子代理，ChatModel → analyze_data / summarize_findings）
+//
+// 根代理把分析任务通过 AgentTool 委托给子代理，形成多轮"模型-工具"调用，
+// 使 WithRecursive 有窗口把 CancelAfterChatModel 向嵌套层传播，加速优雅退出。
+//
+// 控制台输出使用 ANSI 颜色区分系统消息（黄/绿/红/暗色）与模型输出（青色）。
 package main
 
 import (
@@ -106,23 +128,27 @@ import (
 
 // ANSI escape codes for colored terminal output.
 // System messages (cancel info, phase headers) use these to stand out from model output.
+// ANSI 转义码：用于在终端输出中给系统消息上色，与模型输出区分开。
 const (
 	colorReset  = "\033[0m"
-	colorYellow = "\033[33m" // cancel/signal messages
-	colorGreen  = "\033[32m" // phase headers / success
-	colorRed    = "\033[31m" // errors / escalation
-	colorCyan   = "\033[36m" // model output
-	colorDim    = "\033[2m"  // dimmed separator lines
+	colorYellow = "\033[33m" // cancel/signal messages —— 黄色：取消/信号消息
+	colorGreen  = "\033[32m" // phase headers / success —— 绿色：阶段标题/成功
+	colorRed    = "\033[31m" // errors / escalation —— 红色：错误/升级强制取消
+	colorCyan   = "\033[36m" // model output —— 青色：模型输出
+	colorDim    = "\033[2m"  // dimmed separator lines —— 暗色：分隔线
 )
 
+// sysMsg 以指定颜色打印一条系统消息（消息前后自动加换行与颜色复位）。
 func sysMsg(color, msg string) {
 	fmt.Printf("\n%s%s%s\n", color, msg, colorReset)
 }
 
+// sysMsgf 以指定颜色并按格式串打印一条系统消息。
 func sysMsgf(color, format string, args ...any) {
 	fmt.Printf("\n%s"+format+"%s\n", append([]any{color}, append(args, colorReset)...)...)
 }
 
+// checkpointID 是本示例使用的检查点 ID，取消保存与恢复共用该 ID。
 const checkpointID = "graceful-exit-demo"
 
 // --- Mock tools for the nested agent topology ---
@@ -130,20 +156,26 @@ const checkpointID = "graceful-exit-demo"
 // The analyst sub-agent uses analyze_data and summarize_findings.
 // This creates multiple ChatModel calls across two agent layers, giving
 // WithRecursive a window to propagate CancelAfterChatModel inward.
+// 两层嵌套代理拓扑用的模拟工具：根代理用 search_web，子代理用 analyze_data 和 summarize_findings，
+// 跨两个代理层形成多次 ChatModel 调用，为 WithRecursive 向内传播取消创造条件。
 
+// searchInput 定义 search_web 工具的输入参数结构。
 type searchInput struct {
-	Query string `json:"query" jsonschema:"description=The search query"`
+	Query string `json:"query" jsonschema:"description=The search query"` // 搜索关键词
 }
 
+// analyzeInput 定义 analyze_data 工具的输入参数结构。
 type analyzeInput struct {
-	Content string `json:"content" jsonschema:"description=The content to analyze"`
-	Aspect  string `json:"aspect" jsonschema:"description=The aspect to focus on"`
+	Content string `json:"content" jsonschema:"description=The content to analyze"` // 待分析内容
+	Aspect  string `json:"aspect" jsonschema:"description=The aspect to focus on"`  // 重点分析的角度
 }
 
+// summarizeInput 定义 summarize_findings 工具的输入参数结构。
 type summarizeInput struct {
-	Findings []string `json:"findings" jsonschema:"description=List of findings to summarize"`
+	Findings []string `json:"findings" jsonschema:"description=List of findings to summarize"` // 待汇总的发现列表
 }
 
+// searchWeb 模拟一次较慢的网络搜索（每次 500ms），给用户留出按 Ctrl-C 的时间。
 func searchWeb(_ context.Context, input *searchInput) (string, error) {
 	// Simulate a slow network call — gives the user time to press Ctrl-C.
 	time.Sleep(500 * time.Millisecond)
@@ -153,6 +185,7 @@ func searchWeb(_ context.Context, input *searchInput) (string, error) {
 		"3. SETI confirms non-natural origin hypothesis for Signal X-47.", input.Query), nil
 }
 
+// analyzeData 模拟数据分析（每次 500ms），返回带周期性规律的分析结论。
 func analyzeData(_ context.Context, input *analyzeInput) (string, error) {
 	time.Sleep(500 * time.Millisecond)
 	return fmt.Sprintf("[Analysis of %q focusing on %q]: "+
@@ -160,6 +193,7 @@ func analyzeData(_ context.Context, input *analyzeInput) (string, error) {
 		"consistent with an artificial origin. Confidence level: 94%%.", input.Content, input.Aspect), nil
 }
 
+// summarizeFindings 模拟汇总（每次 300ms），返回汇总结论与建议动作。
 func summarizeFindings(_ context.Context, input *summarizeInput) (string, error) {
 	time.Sleep(300 * time.Millisecond)
 	return fmt.Sprintf("[Summary of %d findings]: "+
@@ -168,12 +202,13 @@ func summarizeFindings(_ context.Context, input *summarizeInput) (string, error)
 }
 
 func main() {
+	// 创建背景上下文、共享的大模型与内存检查点存储
 	ctx := context.Background()
 
 	chatModel := commonmodel.NewChatModel()
 	cpStore := store.NewInMemoryStore()
 
-	// Create tools using utils.InferTool — these give the agent multi-round behavior.
+	// 用 utils.InferTool 创建工具，这些工具让代理产生多轮"模型-工具"行为。
 	searchTool, err := utils.InferTool("search_web",
 		"Search the web for information on a given query. Returns relevant articles.", searchWeb)
 	if err != nil {
@@ -190,10 +225,9 @@ func main() {
 		log.Fatalf("create summarize tool: %v", err)
 	}
 
-	// --- Sub-agent: "analyst" ---
-	// This agent owns the analyze + summarize tools. It is wrapped as an AgentTool
-	// so the outer agent delegates analysis work to it. This creates a nested agent
-	// topology where WithRecursive can propagate the cancel inward.
+	// --- 子代理 "analyst" ---
+	// 拥有 analyze + summarize 工具，会被包装成 AgentTool 供外层代理调用，
+	// 从而形成嵌套代理拓扑，使 WithRecursive 能把取消向内传播。
 	analyst, err := adk.NewChatModelAgent(ctx, &adk.ChatModelAgentConfig{
 		Name:        "analyst",
 		Description: "Analyzes search results and produces a summary report",
@@ -212,12 +246,12 @@ func main() {
 		log.Fatalf("create analyst agent: %v", err)
 	}
 
-	// Wrap the analyst as an AgentTool. The outer agent can call it like any tool.
+	// 把子代理包装成 AgentTool，外层代理可以像调用工具一样调用它。
 	analystTool := adk.NewAgentTool(ctx, analyst)
 
-	// --- Root agent: "researcher" ---
-	// Uses search_web directly and delegates analysis to the analyst AgentTool.
-	// This creates the topology:
+	// --- 根代理 "researcher" ---
+	// 直接使用 search_web，并把分析任务委托给 analyst AgentTool。
+	// 期望的拓扑：
 	//   researcher (ChatModel → search_web / analyst_tool)
 	//     └── analyst (ChatModel → analyze_data / summarize_findings)
 	agent, err := adk.NewChatModelAgent(ctx, &adk.ChatModelAgentConfig{
@@ -234,8 +268,7 @@ func main() {
 			ToolsNodeConfig: compose.ToolsNodeConfig{
 				Tools: []einotool.BaseTool{searchTool, analystTool},
 			},
-			// EmitInternalEvents surfaces the nested analyst agent's events
-			// in the top-level AsyncIterator, so we can see it working in real-time.
+			// EmitInternalEvents 会把嵌套 analyst 代理的事件上抛到顶层迭代器，便于实时观察。
 			EmitInternalEvents: true,
 		},
 	})
@@ -248,7 +281,7 @@ func main() {
 	}
 
 	// =====================================================================
-	// Phase 1: Run the agent with cancel support
+	// Phase 1: 运行带取消支持的代理
 	// =====================================================================
 	sysMsg(colorGreen, "╔══════════════════════════════════════════════════════════════╗")
 	sysMsg(colorGreen, "║  Phase 1: Running agent (press Ctrl-C to cancel)            ║")
@@ -261,28 +294,25 @@ func main() {
 		CheckPointStore: cpStore,
 	})
 
-	// WithCancel returns:
-	//   cancelOpt  — pass to Runner.Run to enable cancellation for this execution
-	//   cancelFn   — call this function to request cancellation
+	// WithCancel 返回两个值：
+	//   cancelOpt —— 传给 Runner.Run 以启用本次执行的取消能力
+	//   cancelFn —— 调用它来发起取消请求
 	cancelOpt, cancelFn := adk.WithCancel()
 
-	// WithCheckPointID associates a checkpoint ID so the cancel can persist state.
+	// WithCheckPointID 为本次运行绑定检查点 ID，取消时会自动持久化状态。
 	iter := runner.Run(ctx, input, cancelOpt, adk.WithCheckPointID(checkpointID))
 
-	// Listen for OS interrupt signals in a separate goroutine.
-	// When Ctrl-C is pressed, we request a graceful cancel.
+	// 在独立协程监听系统中断信号；收到 Ctrl-C 时发起优雅取消。
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
 		sig := <-sigCh
 		sysMsgf(colorYellow, "⚡ Received signal: %v — requesting cancel...", sig)
 
-		// CancelAfterChatModel: wait for the current ChatModel call to finish
-		// before canceling. WithRecursive propagates the cancel to the nested
-		// analyst AgentTool — whichever layer's ChatModel finishes first triggers
-		// the cancel, speeding up the graceful exit.
-		// WithAgentCancelTimeout: if no safe-point is reached within 30s,
-		// escalate to CancelImmediate as a last resort.
+		// CancelAfterChatModel：等待当前 ChatModel 调用结束（安全点）再取消；
+		// WithRecursive：把取消递归传播到嵌套的 analyst AgentTool —— 任何一层先到达安全点即触发取消，
+		//   从而加快优雅退出；
+		// WithAgentCancelTimeout：30 秒内未到达安全点则升级为 CancelImmediate 兜底强制取消。
 		handle, contributed := cancelFn(
 			adk.WithAgentCancelMode(adk.CancelAfterChatModel),
 			adk.WithRecursive(),
@@ -290,7 +320,7 @@ func main() {
 		)
 		sysMsgf(colorYellow, "⚡ Cancel contributed: %v", contributed)
 
-		// Wait blocks until the cancel reaches a terminal state.
+		// Wait 阻塞直到取消到达终态（安全取消或升级为立即取消）。
 		if waitErr := handle.Wait(); waitErr != nil {
 			sysMsgf(colorRed, "⚡ Cancel wait result: %v", waitErr)
 		} else {
@@ -298,10 +328,10 @@ func main() {
 		}
 	}()
 
-	// Consume the event stream.
+	// 消费事件流（并在其中检测 CancelError）。
 	canceled := drainEvents(iter)
 
-	// Stop listening for signals — Phase 2 should not be interrupted.
+	// 停止监听信号，第二阶段不应再受中断影响。
 	signal.Stop(sigCh)
 
 	if !canceled {
@@ -310,7 +340,7 @@ func main() {
 	}
 
 	// =====================================================================
-	// Phase 2: Resume from the saved checkpoint
+	// Phase 2: 从保存的检查点恢复
 	// =====================================================================
 	fmt.Println()
 	sysMsg(colorGreen, "╔══════════════════════════════════════════════════════════════╗")
@@ -318,17 +348,16 @@ func main() {
 	sysMsg(colorGreen, "╚══════════════════════════════════════════════════════════════╝")
 	fmt.Println()
 
-	// Create a new Runner with the same agent and the same CheckPointStore.
-	// In production, the store would be a persistent backend (Redis, DB, etc.)
-	// and the resume could happen in a different process or after a restart.
+	// 用同一个代理与同一个 CheckPointStore 新建 Runner。
+	// 生产环境中 store 通常是持久化后端（Redis、DB 等），可以在另一个进程或重启后恢复。
 	resumeRunner := adk.NewRunner(ctx, adk.RunnerConfig{
 		Agent:           agent,
 		EnableStreaming: true,
 		CheckPointStore: cpStore,
 	})
 
-	// Resume picks up from the checkpoint saved during cancellation.
-	// The agent continues from whatever layer (root or nested) was interrupted.
+	// Resume 从取消时保存的检查点继续执行；
+	// 代理会从上次被中断的那一层（根代理或嵌套子代理）接着往下走。
 	resumeIter, err := resumeRunner.Resume(ctx, checkpointID)
 	if err != nil {
 		log.Fatalf("resume failed: %v", err)
@@ -340,9 +369,15 @@ func main() {
 	sysMsg(colorGreen, "✓ Done — agent resumed and completed successfully.")
 }
 
-// drainEvents consumes all events from the iterator, printing output and
-// detecting CancelError. Returns true if a CancelError was encountered.
-// Events are prefixed with the agent name to distinguish top-level vs nested output.
+// drainEvents 消费迭代器中的所有事件：打印流式/非流式输出与工具调用，
+// 并检测 CancelError。返回 true 表示遇到了取消错误。
+// 事件按 AgentName 加前缀，以区分顶层输出与嵌套输出。
+//
+// 参数：
+//   - iter: 代理事件迭代器
+//
+// 返回值：
+//   - bool: 是否检测到取消（CancelError）
 func drainEvents(iter *adk.AsyncIterator[*adk.AgentEvent]) bool {
 	for {
 		event, ok := iter.Next()
@@ -353,6 +388,7 @@ func drainEvents(iter *adk.AsyncIterator[*adk.AgentEvent]) bool {
 		if event.Err != nil {
 			var cancelErr *adk.CancelError
 			if errors.As(event.Err, &cancelErr) {
+				// 打印取消信息（模式与是否升级）
 				sysMsg(colorDim, "────────────────────────────────────────────────────────────")
 				sysMsg(colorYellow, "⚡ CancelError received:")
 				sysMsgf(colorYellow, "    Mode:      %v", cancelErr.Info.Mode)
@@ -364,12 +400,13 @@ func drainEvents(iter *adk.AsyncIterator[*adk.AgentEvent]) bool {
 			return false
 		}
 
-		// Determine display prefix based on which agent emitted the event.
+		// 依据发出事件的代理名确定显示前缀
 		prefix := fmt.Sprintf("[%s] ", event.AgentName)
 
-		// Print streamed/non-streamed message content.
+		// 打印流式/非流式消息内容
 		if event.Output != nil && event.Output.MessageOutput != nil {
 			if s := event.Output.MessageOutput.MessageStream; s != nil {
+				// 流式输出：逐块接收并打印
 				first := true
 				for {
 					chunk, recvErr := s.Recv()
@@ -377,10 +414,11 @@ func drainEvents(iter *adk.AsyncIterator[*adk.AgentEvent]) bool {
 						if recvErr == io.EOF {
 							break
 						}
-						// StreamCanceledError is expected when CancelImmediate fires.
+						// 当 CancelImmediate 触发时出现 StreamCanceledError 属正常现象。
 						break
 					}
 					if first {
+						// 首次出现时打印前缀与青色开始
 						fmt.Print(colorDim + prefix + colorReset + colorCyan)
 						first = false
 					}
@@ -393,11 +431,11 @@ func drainEvents(iter *adk.AsyncIterator[*adk.AgentEvent]) bool {
 				if m.Content != "" {
 					fmt.Printf("%s%s%s%s%s%s\n", colorDim, prefix, colorReset, colorCyan, m.Content, colorReset)
 				}
-				// Show tool call invocations for visibility.
+				// 展示工具调用（模型发起的调用）
 				for _, tc := range m.ToolCalls {
 					sysMsgf(colorDim, "%s  → tool call: %s(%s)", prefix, tc.Function.Name, tc.Function.Arguments)
 				}
-				// Show tool results.
+				// 展示工具结果
 				if m.Role == schema.Tool {
 					sysMsgf(colorDim, "%s  ← tool result: %.100s...", prefix, m.Content)
 				}

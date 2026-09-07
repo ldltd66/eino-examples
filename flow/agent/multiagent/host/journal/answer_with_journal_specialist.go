@@ -33,6 +33,13 @@ import (
 
 // search journal: user ask a question, this specialist load today's journal and ground its answer onto it.
 
+// loadJournal 读取指定日期的日记文件的全部内容。
+// 参数:
+//   - date: 日期字符串，格式为 2006-01-02
+//
+// 返回值:
+//   - string: 日记文件的完整内容
+//   - error: 文件不存在或读取失败时返回错误
 func loadJournal(date string) (string, error) {
 	filePath := fmt.Sprintf("journal_%s.txt", date)
 
@@ -52,6 +59,23 @@ func loadJournal(date string) (string, error) {
 	return string(content), nil
 }
 
+// newAnswerWithJournalSpecialist 创建"基于日记回答问题"专家。
+//
+// 图结构（graph）：
+//
+//	START（同时出发两条路）-> journal_loader（加载当天日记，输出到 key "journal"）
+//	START -> query_extractor（取最后一条用户消息作为问题，输出到 key "query"）
+//	journal_loader + query_extractor -> template（聊天模板，拼装系统提示与用户问题）
+//	template -> model（聊天模型基于日记内容回答）-> END
+//
+// 参数:
+//   - ctx: 上下文
+//   - baseURL: 模型 Base URL
+//   - model: 模型名称
+//
+// 返回值:
+//   - *host.Specialist: "基于日记回答"专家
+//   - error: 模型创建或图编译失败时返回错误
 func newAnswerWithJournalSpecialist(ctx context.Context, baseURL, model string) (*host.Specialist, error) {
 	chatModel, err := ollama.NewChatModel(ctx, &ollama.ChatModelConfig{
 		BaseURL: baseURL,

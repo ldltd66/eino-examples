@@ -16,6 +16,9 @@
 
 package debug
 
+// PlannerOutput 是一份预置的 planner Mock 输出，模拟 planner 智能体产出的
+// "分步骤解决思路"（初始计划）。在调试时可通过 WithDebugOutput 注入，
+// 用于跳过真实的 planner 模型调用、单独调试 executor 与 reviser 的图逻辑。
 const PlannerOutput = `初始计划：
 1. 使用query_theme_park_opening_hour获取乐园营业时间段，确定可用游玩时长
 2. 使用query_park_ticket_price获取三人门票总费用，计算剩余餐饮预算

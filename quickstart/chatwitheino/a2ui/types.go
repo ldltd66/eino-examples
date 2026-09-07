@@ -14,13 +14,14 @@
  * limitations under the License.
  */
 
-// Package a2ui implements a subset of the A2UI v0.8 specification for streaming
-// agent output to a web UI over JSONL/SSE.
+// 本文件实现了 A2UI v0.8 协议规范子集所需的数据结构。
+// A2UI 用于通过 JSONL/SSE 将 Agent 输出流式渲染到 Web UI，
+// 包括渲染会话、组件更新、数据模型更新、删除表面和中断请求等消息类型。
 package a2ui
 
 import "encoding/json"
 
-// Message is the top-level A2UI envelope. Exactly one field is populated per message.
+// Message 是 A2UI 的顶层信封结构。每条消息只填充其中一个字段。
 type Message struct {
 	BeginRendering   *BeginRenderingMsg   `json:"beginRendering,omitempty"`
 	SurfaceUpdate    *SurfaceUpdateMsg    `json:"surfaceUpdate,omitempty"`
@@ -29,36 +30,36 @@ type Message struct {
 	InterruptRequest *InterruptRequestMsg `json:"interruptRequest,omitempty"`
 }
 
-// BeginRenderingMsg signals the start of a rendering session for a surface.
+// BeginRenderingMsg 标记一个渲染会话的开始。
 type BeginRenderingMsg struct {
 	SurfaceID string `json:"surfaceId"`
 	Root      string `json:"root"`
 }
 
-// SurfaceUpdateMsg adds or updates components on a surface.
+// SurfaceUpdateMsg 在指定表面上新增或更新组件。
 type SurfaceUpdateMsg struct {
 	SurfaceID  string      `json:"surfaceId"`
 	Components []Component `json:"components"`
 }
 
-// DataModelUpdateMsg updates the data bindings used by Text components.
+// DataModelUpdateMsg 更新 Text 组件使用的数据绑定。
 type DataModelUpdateMsg struct {
 	SurfaceID string        `json:"surfaceId"`
 	Contents  []DataContent `json:"contents"`
 }
 
-// DeleteSurfaceMsg removes a surface from the renderer.
+// DeleteSurfaceMsg 从渲染器中移除一个表面。
 type DeleteSurfaceMsg struct {
 	SurfaceID string `json:"surfaceId"`
 }
 
-// Component is a named UI component definition.
+// Component 是一个带名称的 UI 组件定义。
 type Component struct {
 	ID        string         `json:"id"`
 	Component ComponentValue `json:"component"`
 }
 
-// ComponentValue holds exactly one component type.
+// ComponentValue 只持有一种组件类型。
 type ComponentValue struct {
 	Text   *TextComp   `json:"Text,omitempty"`
 	Column *ColumnComp `json:"Column,omitempty"`
@@ -66,42 +67,42 @@ type ComponentValue struct {
 	Row    *RowComp    `json:"Row,omitempty"`
 }
 
-// TextComp renders text. If DataKey is set, the value is read from the data model.
+// TextComp 渲染文本。若设置了 DataKey，则从数据模型中取值。
 type TextComp struct {
 	Value     string `json:"value,omitempty"`
 	DataKey   string `json:"dataKey,omitempty"`
-	UsageHint string `json:"usageHint,omitempty"` // "caption" | "body" | "title"
+	UsageHint string `json:"usageHint,omitempty"` // 取值："caption" | "body" | "title"
 }
 
-// ColumnComp lays out its children vertically.
+// ColumnComp 将其子组件垂直排布。
 type ColumnComp struct {
 	Children []string `json:"children"`
 }
 
-// CardComp wraps its children in a card container.
+// CardComp 将子组件包装在卡片容器中。
 type CardComp struct {
 	Children []string `json:"children"`
 }
 
-// RowComp lays out its children horizontally.
+// RowComp 将其子组件水平排布。
 type RowComp struct {
 	Children []string `json:"children"`
 }
 
-// DataContent is a key-value binding for use in DataModelUpdateMsg.
+// DataContent 是供 DataModelUpdateMsg 使用的键值绑定。
 type DataContent struct {
 	Key         string `json:"key"`
 	ValueString string `json:"valueString,omitempty"`
 }
 
-// InterruptRequestMsg is sent when the agent is interrupted and awaits human approval.
-// The receiver should display the description to the user and call back with the approval decision.
+// InterruptRequestMsg 在 Agent 被中断等待人工审批时发送。
+// 接收方应向用户展示描述信息，并回调审批决定。
 type InterruptRequestMsg struct {
 	InterruptID string `json:"interruptId"`
-	Description string `json:"description"` // human-readable reason (from the interrupt's Info)
+	Description string `json:"description"` // 人类可读的原因（来自中断的 Info）
 }
 
-// Encode serializes a Message to JSON followed by a newline byte.
+// Encode 将 Message 序列化为 JSON，并以换行符结尾。
 func Encode(msg Message) ([]byte, error) {
 	data, err := json.Marshal(msg)
 	if err != nil {

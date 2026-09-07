@@ -23,9 +23,11 @@ import (
 	"github.com/cloudwego/eino/components/document"
 )
 
-// newDocumentTransformer component initialization function of node 'MarkdownSplitter' in graph 'KnowledgeIndexing'
+// newDocumentTransformer 是图 'KnowledgeIndexing' 中 'MarkdownSplitter' 节点的组件初始化函数。
+// 基于 Markdown 标题层级切分文档，将一级标题（#）作为每一块的 title 元数据，
+// 保留标题文本不裁剪，切分结果用于后续向量化与索引。
 func newDocumentTransformer(ctx context.Context) (tfr document.Transformer, err error) {
-	// TODO Modify component configuration here.
+	// TODO 在此修改组件配置。
 	config := &markdown.HeaderConfig{
 		Headers: map[string]string{
 			"#": "title",
