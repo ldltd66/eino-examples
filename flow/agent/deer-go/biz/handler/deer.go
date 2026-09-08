@@ -20,6 +20,7 @@
 // 接收前端请求构建多 Agent 图并 SSE 推送结果；若图因人工确认而中断，
 // 则将中断信息（含可选项）作为 interrupt 事件回传给前端。
 
+// Package handler 提供 Deer-Go 的 HTTP handler（基于 Hertz），对应 /api/chat/stream 接口。
 package handler
 
 import (

@@ -14,6 +14,16 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件定义"计划"（Plan）结构与 create_plan 工具描述：
+// - Plan：含步骤列表（Steps），每个步骤有索引（Index）和描述（Desc）；
+// - FirstStep：返回第一个步骤的 JSON 字符串；
+// - PlanToolInfo：create_plan 工具的 schema 信息，供模型生成计划时使用；
+//   参数 steps 为数组，每项含 index（从 1 开始递增）和 desc（可执行描述）。
+//
+// 依赖关系：
+// - github.com/bytedance/sonic: 高性能 JSON 序列化
+// - github.com/cloudwego/eino/schema: 工具信息定义
 package generic
 
 import (
@@ -23,15 +33,18 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+// Step 表示计划中的一个步骤
 type Step struct {
 	Index int    `json:"index"`
 	Desc  string `json:"desc"`
 }
 
+// Plan 表示一个执行计划，包含有序步骤列表
 type Plan struct {
 	Steps []Step `json:"steps"`
 }
 
+// FirstStep 返回第一个步骤的 JSON 字符串（供提示词注入）。
 func (p *Plan) FirstStep() string {
 	if len(p.Steps) == 0 {
 		return ""
@@ -40,17 +53,21 @@ func (p *Plan) FirstStep() string {
 	return stepStr
 }
 
+// MarshalJSON 序列化计划为 JSON（避免递归引用）
 func (p *Plan) MarshalJSON() ([]byte, error) {
 	type Alias Plan
 	return json.Marshal((*Alias)(p))
 }
 
+// UnmarshalJSON 从 JSON 反序列化计划（避免递归引用）
 func (p *Plan) UnmarshalJSON(bytes []byte) error {
 	type Alias Plan
 	a := (*Alias)(p)
 	return json.Unmarshal(bytes, a)
 }
 
+// PlanToolInfo 定义 create_plan 工具的 schema 信息：
+// 步骤数组须从 index=1 开始递增，每步含可执行描述。
 var PlanToolInfo = &schema.ToolInfo{
 	Name: "create_plan",
 	Desc: "Generates a structured, step-by-step execution plan to solve a given complex task. Each step in the plan must be assigned to a specialized agent and must have a clear, actionable description.",

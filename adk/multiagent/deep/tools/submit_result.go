@@ -14,6 +14,21 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件实现 submit_result 工具：在所有步骤完成后提交最终结果给用户。
+// - submitResultToolInfo：工具 schema（参数 is_success/result/files）；
+// - NewToolSubmitResult：构造函数，接收 Operator 用于写入文件；
+// - InvokableRun：反序列化提交结果 → 从 session 取出已执行步骤 →
+//   构建完整计划（已执行步骤标 done，未执行步骤标 skipped） →
+//   写入 final_report.json 和 plan.md → 返回包含 END 标记的 FullPlan，
+//   触发流程结束。
+//
+// 依赖关系：
+// - github.com/cloudwego/eino-ext/components/tool/commandline: Operator 接口
+// - github.com/cloudwego/eino/adk/prebuilt/planexecute: 计划执行会话键
+// - github.com/cloudwego/eino/components/tool、compose、schema: 工具/工具节点/ToolInfo
+// - github.com/cloudwego/eino-examples/adk/multiagent/deep/{generic,params,utils}:
+//   完整计划/提交结果结构、工作目录参数、序列化工具
 package tools
 
 import (
@@ -34,6 +49,7 @@ import (
 )
 
 var (
+	// submitResultToolInfo 定义 submit_result 工具的 schema 信息
 	submitResultToolInfo = &schema.ToolInfo{
 		Name: "submit_result",
 		Desc: "When all steps are completed without obvious problems, call this tool to end the task and report the final execution results to the user.",
@@ -68,32 +84,40 @@ If there are many documents that meet the original needs of users, the report in
 		}),
 	}
 
+	// SubmitResultReturnDirectly 标记该工具应直接返回结果（不继续模型推理）
 	SubmitResultReturnDirectly = map[string]bool{
 		"SubmitResult": true,
 	}
 )
 
+// NewToolSubmitResult 构造 submit_result 工具
 func NewToolSubmitResult(op commandline.Operator) tool.InvokableTool {
 	return &submitResultTool{op: op}
 }
 
+// submitResultTool 实现 tool.InvokableTool 接口
 type submitResultTool struct {
 	op commandline.Operator
 }
 
+// Info 返回 submit_result 工具的 schema 信息
 func (t *submitResultTool) Info(ctx context.Context) (*schema.ToolInfo, error) {
 	return submitResultToolInfo, nil
 }
 
+// InvokableRun 解析提交结果 → 构建完整计划 → 写入文件 → 返回 END 标记
 func (t *submitResultTool) InvokableRun(ctx context.Context, argumentsInJSON string, opts ...tool.Option) (string, error) {
+	// 反序列化提交结果
 	args := &generic.SubmitResult{}
 	if err := sonic.Unmarshal([]byte(argumentsInJSON), args); err != nil {
 		return "", err
 	}
 
+	// 从 session 取出原始计划与已执行步骤
 	plan, _ := utils.GetSessionValue[*generic.Plan](ctx, planexecute.PlanSessionKey)
 	steps, _ := utils.GetSessionValue[[]planexecute.ExecutedStep](ctx, planexecute.ExecutedStepsSessionKey)
 
+	// 构建完整计划：已执行步骤标 done，未执行标 skipped
 	var fullPlan []*generic.FullPlan
 	for i, step := range steps {
 		fullPlan = append(fullPlan, &generic.FullPlan{
@@ -121,7 +145,10 @@ func (t *submitResultTool) InvokableRun(ctx context.Context, argumentsInJSON str
 		return "", fmt.Errorf("work dir not found")
 	}
 
+	// 写入 final_report.json 和 plan.md
 	_ = t.op.WriteFile(ctx, filepath.Join(wd, "final_report.json"), argumentsInJSON)
 	_ = generic.Write2PlanMD(ctx, t.op, wd, fullPlan)
+
+	// 返回包含 END 标记的结果，触发流程结束
 	return utils.ToJSONString(&generic.FullPlan{AgentName: compose.END}), nil
 }

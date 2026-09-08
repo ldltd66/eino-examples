@@ -14,6 +14,12 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件定义通用类型 SubmitResult（执行结果）与 SubmitResultFile（结果文件），
+// 并提供：
+// - String：将执行结果格式化为 Markdown 文本，便于展示给用户；
+// - ListDir：递归列出目录下的所有文件（跳过隐藏文件），
+//   返回 SubmitResultFile 列表，供交付文件统计使用。
 package generic
 
 import (
@@ -23,17 +29,20 @@ import (
 	"strings"
 )
 
+// SubmitResult 表示一次任务执行的结果（是否成功、结果描述与交付文件列表）。
 type SubmitResult struct {
 	IsSuccess *bool               `json:"is_success,omitempty"`
 	Result    string              `json:"result,omitempty"`
 	Files     []*SubmitResultFile `json:"files,omitempty"`
 }
 
+// SubmitResultFile 表示一个交付文件（路径与描述）。
 type SubmitResultFile struct {
 	Path string `json:"path,omitempty"`
 	Desc string `json:"desc,omitempty"`
 }
 
+// String 将执行结果格式化为 Markdown 文本。
 func (s *SubmitResult) String() string {
 	res := fmt.Sprintf("### 执行结果\n%s", s.Result)
 	if len(s.Files) > 0 {
@@ -45,6 +54,7 @@ func (s *SubmitResult) String() string {
 	return res
 }
 
+// ListDir 递归列出目录下的所有文件（跳过隐藏文件与目录本身）。
 func ListDir(dir string) ([]*SubmitResultFile, error) {
 	var resp []*SubmitResultFile
 

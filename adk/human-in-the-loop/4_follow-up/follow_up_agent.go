@@ -14,6 +14,23 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件构建"追问代理（FollowUpAgent）"，使用 FollowUpTool（见 common/tool/follow_up_tool.go）
+// 向用户提问并从回答中提取所需信息：
+// - 每次通过工具触发中断向用户提问（最多同时问 3 个问题）；
+// - 提取成功则结束；提取失败则重新组织问题或复用未答问题再问；
+// - 直到满足下列条件之一结束：
+//   1. 成功提取所需信息；
+//   2. 达到最大尝试次数（MaxIterations=10）；
+//   3. 用户明确表示信息不可用或拒绝回答。
+// - 结束后以陈述事实的口吻汇总提取到的信息返回，不做任何建议。
+//
+// 依赖关系：
+// - github.com/cloudwego/eino/adk: eino ADK 核心包
+// - github.com/cloudwego/eino/components/tool: 工具接口
+// - github.com/cloudwego/eino/compose: 组合构建工具
+// - github.com/cloudwego/eino-examples/adk/common/model: 通用模型创建
+// - github.com/cloudwego/eino-examples/adk/common/tool: FollowUp 工具
 package main
 
 import (
@@ -29,6 +46,7 @@ import (
 	tool2 "github.com/cloudwego/eino-examples/adk/common/tool"
 )
 
+// 追问代理行为概述（英文原文保留）：
 // the follow-up agent uses the FollowUpTool to ask questions and fetch answers.
 // It then needs to extract from answer required information.
 // If failed to extract, it should formulate new questions and ask again.
@@ -38,6 +56,10 @@ import (
 // 3. The user explicitly indicates that the information is not available or refuse to answer.
 // After that, the agent should summarize the information extracted and return it.
 
+// NewFollowUpAgent 创建并返回"追问代理"。
+//
+// 返回值：
+//   - adk.Agent: 追问代理
 func NewFollowUpAgent() adk.Agent {
 	ctx := context.Background()
 
@@ -56,10 +78,10 @@ DO NOT ask more than 3 questions at a time.`,
 		Model: model.NewChatModel(),
 		ToolsConfig: adk.ToolsConfig{
 			ToolsNodeConfig: compose.ToolsNodeConfig{
-				Tools: []tool.BaseTool{tool2.GetFollowUpTool()},
+				Tools: []tool.BaseTool{tool2.GetFollowUpTool()}, // 追问工具：提问+获取回答（中断）
 			},
 		},
-		MaxIterations: 10,
+		MaxIterations: 10, // 最多 10 轮"模型-工具"循环
 	})
 	if err != nil {
 		log.Fatal(fmt.Errorf("failed to create chatmodel: %w", err))

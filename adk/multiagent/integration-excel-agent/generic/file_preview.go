@@ -14,6 +14,11 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件实现 Excel 文件预览能力：递归读取指定路径下的所有文件，
+// 对 .xlsx 文件解析其各 sheet 的表头、前 20 行数据与合并单元格信息，
+// 生成结构化的 PreviewFile 数据，供模型快速了解文件内容。
+// 仅支持 .xlsx，不支持 .xls。
 package generic
 
 import (
@@ -24,11 +29,13 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
+// PreviewFile 表示一个待预览文件的预览结果（路径 + 各 sheet 的预览）。
 type PreviewFile struct {
 	FilePath           string               `json:"file_path,omitempty" xml:"file_path"`
 	SingleFilePreviews []*SingleFilePreview `json:"single_file_previews,omitempty" xml:"single_file_previews>single_file_preview"`
 }
 
+// SingleFilePreview 表示单个 sheet 的预览内容。
 type SingleFilePreview struct {
 	SheetName   string         `json:"sheet_name,omitempty" xml:"sheet_name"`
 	Header      []*ExcelCell   `json:"header" xml:"header"`
@@ -36,11 +43,13 @@ type SingleFilePreview struct {
 	MergedCells []*ExcelCell   `json:"merged_cells,omitempty" xml:"merged_cells>merged_cell"`
 }
 
+// ExcelCell 表示一个单元格（地址与值）。
 type ExcelCell struct {
 	Address string `json:"address,omitempty" xml:"address"` // B1:D1 表示 B1 到 D1 范围的单元格, B1 表示单个单元格
 	Value   string `json:"value,omitempty" xml:"value"`     // 单元格的值
 }
 
+// PreviewPath 扫描指定路径下的所有文件并生成预览结果。
 func PreviewPath(path string) ([]*PreviewFile, error) {
 	filePaths, err := getAllFiles(path)
 	if err != nil {
@@ -49,6 +58,7 @@ func PreviewPath(path string) ([]*PreviewFile, error) {
 	if len(filePaths) == 0 {
 		return nil, nil
 	}
+	// 并发（最多 10 个）处理每个文件：仅 .xlsx 解析内容，其余只记录路径
 	resp := make([]*PreviewFile, len(filePaths))
 	eg := errgroup.Group{}
 	eg.SetLimit(10)
@@ -78,6 +88,7 @@ func PreviewPath(path string) ([]*PreviewFile, error) {
 	return resp, nil
 }
 
+// getAllFiles 递归获取路径下的所有文件（跳过隐藏文件与隐藏目录）。
 func getAllFiles(path string) ([]string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -113,6 +124,7 @@ func getAllFiles(path string) ([]string, error) {
 	return files, nil
 }
 
+// previewExcelDocument 解析一个 .xlsx 文件的所有 sheet。
 func previewExcelDocument(filePath string) (*PreviewFile, error) {
 	f, err := excelize.OpenFile(filePath)
 	if err != nil {
@@ -137,6 +149,7 @@ func previewExcelDocument(filePath string) (*PreviewFile, error) {
 	return pf, nil
 }
 
+// parseSheet 解析单个 sheet：读取合并单元格、表头与前 20 行内容。
 func parseSheet(f *excelize.File, sheetName string) (*SingleFilePreview, error) {
 	preview := &SingleFilePreview{
 		SheetName:   sheetName,
@@ -212,6 +225,7 @@ func parseSheet(f *excelize.File, sheetName string) (*SingleFilePreview, error) 
 	return preview, nil
 }
 
+// isHiddenFile 判断文件/目录是否为隐藏文件（以点开头）。
 func isHiddenFile(name string) bool {
 	return len(name) > 0 && name[0] == '.'
 }

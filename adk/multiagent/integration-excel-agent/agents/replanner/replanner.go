@@ -14,6 +14,12 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件定义 excel 数据处理任务的重规划代理（Replanner）：
+// - planexecute.NewReplanner 创建重规划代理，根据已执行步骤与剩余计划判断
+//   是否需要继续执行（调用 create_plan 调整计划）或结束（调用 submit_result）；
+// - 输入中注入用户请求、文件预览、已执行步骤与剩余步骤；
+// - 生成新计划后同样通过 write2PlanMDWrapper 写入 plan.md。
 package replanner
 
 import (
@@ -34,6 +40,7 @@ import (
 	"github.com/cloudwego/eino-examples/adk/multiagent/integration-excel-agent/utils"
 )
 
+// replannerPromptTemplate 重规划代理的提示词模板。
 var replannerPromptTemplate = prompt.FromMessages(schema.Jinja2,
 	schema.SystemMessage(`You are an expert planner specializing in Excel data processing tasks. Your goal is to understand user requirements and break them down into a clear, step-by-step plan.
 
@@ -86,6 +93,7 @@ Remaining Steps: {{ remaining_steps }}
 `),
 )
 
+// NewReplanner 创建重规划代理，返回被 plan.md 写入包装器包装后的代理。
 func NewReplanner(ctx context.Context, op commandline.Operator) (adk.Agent, error) {
 	cm, err := utils.NewChatModel(ctx,
 		utils.WithMaxTokens(4096),
@@ -118,6 +126,7 @@ func NewReplanner(ctx context.Context, op commandline.Operator) (adk.Agent, erro
 	return agents.NewWrite2PlanMDWrapper(a, op), nil
 }
 
+// replannerInputGen 构造重规划模型的输入：注入文件预览、剩余步骤与已执行步骤等。
 func replannerInputGen(ctx context.Context, in *planexecute.ExecutionContext) ([]adk.Message, error) {
 	pf, _ := params.GetTypedContextParams[string](ctx, params.UserAllPreviewFilesSessionKey)
 	plan, ok := in.Plan.(*generic.Plan)

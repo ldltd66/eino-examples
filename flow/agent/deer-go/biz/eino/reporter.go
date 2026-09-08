@@ -30,6 +30,14 @@ import (
 	"github.com/cloudwego/eino-examples/flow/agent/deer-go/biz/model"
 )
 
+// loadReporterMsg 加载报告器提示词并构造输入消息：
+// 以计划标题与思考（Thought）为任务描述，附加"报告结构与引用格式" SystemMessage，
+// 并把计划中每个已执行步骤的调研结果作为一条 UserMessage 追加给报告器。
+// 参数:
+//   - name: 提示词模板名
+//   - opts: 附加参数（本例未用）
+//
+// 返回值: 格式化后的消息列表、错误
 func loadReporterMsg(ctx context.Context, name string, opts ...any) (output []*schema.Message, err error) {
 	err = compose.ProcessState[*model.State](ctx, func(_ context.Context, state *model.State) error {
 		sysPrompt, err := infra.GetPromptTemplate(ctx, name)
@@ -64,6 +72,8 @@ func loadReporterMsg(ctx context.Context, name string, opts ...any) (output []*s
 	return output, err
 }
 
+// routerReporter 报告结束后流转：将 Goto 置为 END，整图运行结束（报告内容
+// 通过 callbacks 已推送给前端，input.Content 即为最终报告）。
 func routerReporter(ctx context.Context, input *schema.Message, opts ...any) (output string, err error) {
 	err = compose.ProcessState[*model.State](ctx, func(_ context.Context, state *model.State) error {
 		defer func() {
@@ -76,6 +86,8 @@ func routerReporter(ctx context.Context, input *schema.Message, opts ...any) (ou
 	return output, nil
 }
 
+// NewReporter 构建"报告器"子图（Reporter Agent）：START -> load -> agent（ChatModel）-> router -> END。
+// agent 汇总各步骤调研结果并生成最终结构化报告。
 func NewReporter[I, O any](ctx context.Context) *compose.Graph[I, O] {
 	cag := compose.NewGraph[I, O]()
 

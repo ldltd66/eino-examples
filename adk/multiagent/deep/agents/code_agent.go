@@ -14,6 +14,20 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件实现 deep 代理场景下的"代码代理"（CodeAgent）：
+// 接收明确的 Excel/CSV 处理任务后，生成 Python 代码并用 python_runner 执行。
+// 挂载工具：bash（命令行执行）、tree（目录浏览）、edit_file（文件写入）、
+// read_file（文件读取）、python_runner（Python 代码执行）；
+// 每个工具都经过 JSON 修复预处理，bash/python_runner/edit_file 还有文件后处理。
+// GenModelInput 会把工作目录、用户查询、当前时间注入提示词，
+// 让模型在正确的工作目录下生成代码（最大 1000 轮）。
+//
+// 依赖关系：
+// - github.com/cloudwego/eino-ext/components/tool/commandline: Operator 接口
+// - github.com/cloudwego/eino/adk、components/prompt、compose: ADK、提示词、工具节点配置
+// - github.com/cloudwego/eino-examples/adk/multiagent/deep/{params,tools,utils}:
+//   参数管理、文件工具、格式化与时间工具
 package agents
 
 import (
@@ -32,6 +46,11 @@ import (
 	"github.com/cloudwego/eino-examples/adk/multiagent/deep/utils"
 )
 
+// NewCodeAgent 创建代码代理：
+// - ChatModel 最大 token 14125，temperature/top_p 均为 1；
+// - 预处理：所有工具调用参数先经过 ToolRequestRepairJSON 修复非法 JSON；
+// - 后处理：bash/python_runner 经 FilePostProcess 提取文件变更与输出，edit_file 经 EditFilePostProcess；
+// - GenModelInput 将工作目录、用户查询、当前时间（Asia/Shanghai）注入提示词。
 func NewCodeAgent(ctx context.Context, operator commandline.Operator) (adk.Agent, error) {
 	cm, err := utils.NewChatModel(ctx,
 		utils.WithMaxTokens(14125),
@@ -42,6 +61,7 @@ func NewCodeAgent(ctx context.Context, operator commandline.Operator) (adk.Agent
 		return nil, err
 	}
 
+	// 工具参数预处理：修复模型输出的非法 JSON
 	preprocess := []tools.ToolRequestPreprocess{tools.ToolRequestRepairJSON}
 
 	ca, err := adk.NewChatModelAgent(ctx, &adk.ChatModelAgentConfig{
@@ -77,12 +97,14 @@ Notice:
 				},
 			},
 		},
+		// GenModelInput 把工作目录、用户查询、当前时间注入提示词
 		GenModelInput: func(ctx context.Context, instruction string, input *adk.AgentInput) ([]adk.Message, error) {
 			wd, ok := params.GetTypedContextParams[string](ctx, params.WorkDirSessionKey)
 			if !ok {
 				return nil, fmt.Errorf("work dir not found")
 			}
 
+			// 使用 Jinja2 模板格式化提示词
 			tpl := prompt.FromMessages(schema.Jinja2,
 				schema.SystemMessage(instruction),
 				schema.UserMessage(`WorkingDirectory: {{ working_dir }}

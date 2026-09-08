@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// Package eino 封装 Deer-Go 的多 Agent 图编排：各 Agent 子图（coordinator、planner、
+// reporter、researcher、coder、background_investigator、research_team、human）以及
+// 组装这些子图的 Builder。
 package eino
 
 import (
@@ -31,6 +34,14 @@ import (
 	"github.com/cloudwego/eino-examples/flow/agent/deer-go/biz/model"
 )
 
+// loadMsg 从 biz/prompts/<name>.md 加载系统提示词，并用图中当前 State 的数据
+// 填充 Jinja2 模板（locale、max_step_num、max_plan_iterations、CURRENT_TIME、
+// user_input 等变量），最终格式化为下发模型的消息序列。
+// 参数:
+//   - name: 提示词模板名
+//   - opts: 附加参数（本例未用）
+//
+// 返回值: 格式化后的消息列表、错误
 func loadMsg(ctx context.Context, name string, opts ...any) (output []*schema.Message, err error) {
 	err = compose.ProcessState[*model.State](ctx, func(_ context.Context, state *model.State) error {
 		sysPrompt, err := infra.GetPromptTemplate(ctx, name)
@@ -39,6 +50,7 @@ func loadMsg(ctx context.Context, name string, opts ...any) (output []*schema.Me
 			return err
 		}
 
+		// 系统提示词 + 用户消息占位符
 		promptTemp := prompt.FromMessages(schema.Jinja2,
 			schema.SystemMessage(sysPrompt),
 			schema.MessagesPlaceholder("user_input", true),
@@ -57,6 +69,13 @@ func loadMsg(ctx context.Context, name string, opts ...any) (output []*schema.Me
 	return output, err
 }
 
+// router 是协调器 Agent 输出的路由节点：根据模型是否调用 hand_to_planner 工具
+// 决定图的下一步走向。
+//   - 调用了 hand_to_planner：记录 locale，若开启背景调查则去 BackgroundInvestigator，
+//     否则去 Planner
+//   - 未调用（模型直接回复）：走向 compose.END
+//
+// 返回值: 目标节点名（写入 state.Goto）
 func router(ctx context.Context, input *schema.Message, opts ...any) (output string, err error) {
 	err = compose.ProcessState[*model.State](ctx, func(_ context.Context, state *model.State) error {
 		defer func() {
@@ -78,9 +97,14 @@ func router(ctx context.Context, input *schema.Message, opts ...any) (output str
 	return output, nil
 }
 
+// NewCAgent 构建"协调器"子图（Coordinator Agent）：
+// START -> load（加载提示词）-> agent（大模型）-> router（路由）-> END，其中
+// agent 被绑定了 hand_to_planner 工具，用于将任务移交给规划器。
+// 泛型参数 I、O 便于外层图以任意输入/输出类型嵌入使用。
 func NewCAgent[I, O any](ctx context.Context) *compose.Graph[I, O] {
 	cag := compose.NewGraph[I, O]()
 
+	// hand_to_planner 工具定义：携带任务标题与用户语言 locale 两个必填参数
 	hand_to_planner := &schema.ToolInfo{
 		Name: "hand_to_planner",
 		Desc: "Handoff to planner agent to do plan.",
@@ -100,6 +124,7 @@ func NewCAgent[I, O any](ctx context.Context) *compose.Graph[I, O] {
 
 	coorModel, _ := infra.ChatModel.WithTools([]*schema.ToolInfo{hand_to_planner})
 
+	// 图编排：load -> agent -> router
 	_ = cag.AddLambdaNode("load", compose.InvokableLambdaWithOption(loadMsg))
 	_ = cag.AddChatModelNode("agent", coorModel)
 	_ = cag.AddLambdaNode("router", compose.InvokableLambdaWithOption(router))

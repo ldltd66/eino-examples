@@ -14,6 +14,11 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件实现 read_file 工具，通过 commandline.Operator 读取文件内容。
+// 参数包括文件路径、起始行与读取行数；内容过长会被截断。
+// 对于 xlsx 文件，单次调用会按顺序返回每个 sheet 的表头、合并单元格
+// 信息及前 n_rows 行数据。
 package tools
 
 import (
@@ -28,6 +33,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+// readFileToolInfo 描述 read_file 工具的名称、用途与参数。
 var readFileToolInfo = &schema.ToolInfo{
 	Name: "read_file",
 	Desc: `This tool is used for reading file content, with parameters including the file path, starting line, and the number of lines to read. Content will be truncated if it is too long.  
@@ -49,24 +55,29 @@ For xlsx files, each sheet's information will be returned sequentially upon a si
 	}),
 }
 
+// NewReadFileTool 创建 read_file 工具实例。
 func NewReadFileTool(op commandline.Operator) tool.InvokableTool {
 	return &readFile{op: op}
 }
 
+// readFile read_file 工具的底层实现。
 type readFile struct {
 	op commandline.Operator
 }
 
+// Info 返回 read_file 工具的描述信息。
 func (r *readFile) Info(ctx context.Context) (*schema.ToolInfo, error) {
 	return readFileToolInfo, nil
 }
 
+// readFileInput 解析 read_file 工具入参。
 type readFileInput struct {
 	Path     string `json:"path"`
 	StartRow int    `json:"start_row"`
 	NRows    int    `json:"n_rows"`
 }
 
+// InvokableRun 读取指定文件的指定行区间并返回内容。
 func (r *readFile) InvokableRun(ctx context.Context, argumentsInJSON string, opts ...tool.Option) (string, error) {
 	input := &readFileInput{}
 	err := json.Unmarshal([]byte(argumentsInJSON), input)
@@ -83,6 +94,7 @@ func (r *readFile) InvokableRun(ctx context.Context, argumentsInJSON string, opt
 		input.NRows = 20
 	}
 	o := tool.GetImplSpecificOptions(&options{op: r.op})
+	// 通过 python3 脚本按行读取文件指定区间（start_row 至 start_row+n_rows）
 	cmd := fmt.Sprintf("python3 -c \"import sys; lines = (line for idx, line in enumerate(open(sys.argv[1], encoding='utf-8')) if %d <= idx < %d); print(''.join(lines))\" %s",
 		input.StartRow, input.StartRow+input.NRows, input.Path)
 	content, err := o.op.RunCommand(ctx, []string{cmd})

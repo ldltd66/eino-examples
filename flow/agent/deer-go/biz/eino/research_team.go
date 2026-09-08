@@ -26,6 +26,13 @@ import (
 	"github.com/cloudwego/eino-examples/flow/agent/deer-go/biz/model"
 )
 
+// routerResearchTeam 是"研究团队"的调度节点：从计划中查找第一个尚未执行的步骤，
+// 依据其 StepType 派发给对应专家：
+//   - Research（调研）-> consts.Researcher
+//   - Processing（处理，含代码）-> consts.Coder
+//
+// 所有步骤均已完成后：若 PlanIterations 已达 MaxPlanIterations，进入 Reporter 出报告，
+// 否则回到 Planner 进行下一轮规划迭代（以细化或补充计划）。
 func routerResearchTeam(ctx context.Context, input string, opts ...any) (output string, err error) {
 	// ilog.EventInfo(ctx, "routerResearchTeam", "input", input)
 	err = compose.ProcessState[*model.State](ctx, func(_ context.Context, state *model.State) error {
@@ -59,6 +66,8 @@ func routerResearchTeam(ctx context.Context, input string, opts ...any) (output 
 	return output, nil
 }
 
+// NewResearchTeamNode 构建"研究团队"调度子图：START -> router -> END，
+// 本身不调用模型，只负责把待执行步骤分发给 Researcher / Coder。
 func NewResearchTeamNode[I, O any](ctx context.Context) *compose.Graph[I, O] {
 	cag := compose.NewGraph[I, O]()
 	_ = cag.AddLambdaNode("router", compose.InvokableLambdaWithOption(routerResearchTeam))

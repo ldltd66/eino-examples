@@ -14,6 +14,12 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件定义"提交结果"（SubmitResult）结构：
+// - SubmitResult：代理任务完成后的最终结果，含成功/失败标志、文本结果、产出文件列表；
+// - SubmitResultFile：单个产出文件的路径与描述；
+// - String()：格式化输出为 Markdown（执行结果 + 中间产物）；
+// - ListDir：递归列出目录下所有非隐藏文件（返回路径，排除目录本身）。
 package generic
 
 import (
@@ -23,17 +29,20 @@ import (
 	"strings"
 )
 
+// SubmitResult 代理提交的最终结果
 type SubmitResult struct {
 	IsSuccess *bool               `json:"is_success,omitempty"`
 	Result    string              `json:"result,omitempty"`
 	Files     []*SubmitResultFile `json:"files,omitempty"`
 }
 
+// SubmitResultFile 单个产出文件的路径与描述
 type SubmitResultFile struct {
 	Path string `json:"path,omitempty"`
 	Desc string `json:"desc,omitempty"`
 }
 
+// String 格式化输出为 Markdown（执行结果 + 中间产物）
 func (s *SubmitResult) String() string {
 	res := fmt.Sprintf("### 执行结果\n%s", s.Result)
 	if len(s.Files) > 0 {
@@ -45,6 +54,8 @@ func (s *SubmitResult) String() string {
 	return res
 }
 
+// ListDir 递归列出目录下所有非隐藏文件，返回文件路径列表。
+// 跳过目录本身和以 '.' 开头的隐藏文件/目录。
 func ListDir(dir string) ([]*SubmitResultFile, error) {
 	var resp []*SubmitResultFile
 

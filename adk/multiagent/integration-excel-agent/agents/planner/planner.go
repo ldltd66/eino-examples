@@ -14,6 +14,12 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件定义 Excel 数据处理任务的规划代理（Planner）：
+// - 使用 planexecute.NewPlanner 创建规划者代理，以 JSON Schema 约束输出结构化计划；
+// - 将用户请求、当前时间、文件预览信息注入提示词模板；
+// - 产出计划后通过 write2PlanMDWrapper 写入 plan.md；
+// - 规划模型关闭思维模式并使用温度 0 以获得稳定的结构化输出。
 package planner
 
 import (
@@ -33,6 +39,7 @@ import (
 	"github.com/cloudwego/eino-examples/adk/multiagent/integration-excel-agent/utils"
 )
 
+// plannerPromptTemplate 规划代理的系统提示词模板与用户消息模板。
 var plannerPromptTemplate = prompt.FromMessages(schema.Jinja2,
 	schema.SystemMessage(`You are an expert planner specializing in Excel data processing tasks. Your goal is to understand user requirements and break them down into a clear, step-by-step plan.
 
@@ -79,12 +86,14 @@ File Preview (If file has xlsx extension, the preview will provide the specific 
 `),
 )
 
+// NewPlanner 创建规划代理，返回被 plan.md 写入包装器包装后的代理。
 func NewPlanner(ctx context.Context, op commandline.Operator) (adk.Agent, error) {
 	cm, err := newPlannerChatModel(ctx)
 	if err != nil {
 		return nil, err
 	}
 
+	// 使用带结构化输出的规划模型，产出 Plan 类型的计划
 	a, err := planexecute.NewPlanner(ctx, &planexecute.PlannerConfig{
 		ChatModelWithFormattedOutput: cm,
 		GenInputFn:                   newPlannerInputGen(plannerPromptTemplate),
@@ -96,9 +105,11 @@ func NewPlanner(ctx context.Context, op commandline.Operator) (adk.Agent, error)
 		return nil, err
 	}
 
+	// 计划生成后用 plan.md 包装器同步更新计划文档
 	return agents.NewWrite2PlanMDWrapper(a, op), nil
 }
 
+// newPlannerChatModel 创建规划的聊天模型（基于 create_plan 工具 JSON Schema 约束输出）。
 func newPlannerChatModel(ctx context.Context) (model.ToolCallingChatModel, error) {
 	sc, err := generic.PlanToolInfo.ToJSONSchema()
 	if err != nil {
@@ -119,6 +130,7 @@ func newPlannerChatModel(ctx context.Context) (model.ToolCallingChatModel, error
 	)
 }
 
+// newPlannerInputGen 构造规划模型的输入：注入用户请求、当前时间与文件预览信息。
 func newPlannerInputGen(plannerPrompt prompt.ChatTemplate) planexecute.GenPlannerModelInputFn {
 	return func(ctx context.Context, userInput []adk.Message) ([]adk.Message, error) {
 		pf, _ := params.GetTypedContextParams[string](ctx, params.UserAllPreviewFilesSessionKey)

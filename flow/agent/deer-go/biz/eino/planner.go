@@ -32,6 +32,14 @@ import (
 	"github.com/cloudwego/eino-examples/flow/agent/deer-go/biz/model"
 )
 
+// loadPlannerMsg 加载规划器提示词并格式化为模型消息。
+// 与 loadMsg 类似，但若开启了背景调查且调查结果非空，会在用户消息后追加
+// "background investigation results" 作为额外的用户消息，供规划器参考。
+// 参数:
+//   - name: 提示词模板名
+//   - opts: 附加参数（本例未用）
+//
+// 返回值: 格式化后的消息列表、错误
 func loadPlannerMsg(ctx context.Context, name string, opts ...any) (output []*schema.Message, err error) {
 	err = compose.ProcessState[*model.State](ctx, func(_ context.Context, state *model.State) error {
 		sysPrompt, err := infra.GetPromptTemplate(ctx, name)
@@ -67,6 +75,13 @@ func loadPlannerMsg(ctx context.Context, name string, opts ...any) (output []*sc
 	return output, err
 }
 
+// routerPlanner 解析规划器模型输出的 Plan JSON，并决定图下一步走向：
+//   - 解析失败：若已迭代过则转入 Reporter（尽力产出结果），否则直接结束
+//   - 解析成功：PlanIterations 自增；若 HasEnoughContext 为 true 直接进入 Reporter，
+//     否则进入 Human（人机确认节点，等待用户接受或修改计划）
+//
+// 注意：PlanModel 通过 json_schema ResponseFormat 约束输出结构，这里对 Content
+// 直接反序列化为 *model.Plan。
 func routerPlanner(ctx context.Context, input *schema.Message, opts ...any) (output string, err error) {
 	err = compose.ProcessState[*model.State](ctx, func(_ context.Context, state *model.State) error {
 		defer func() {
@@ -97,6 +112,8 @@ func routerPlanner(ctx context.Context, input *schema.Message, opts ...any) (out
 	return output, nil
 }
 
+// NewPlanner 构建"规划器"子图（Planner Agent）：START -> load -> agent（PlanModel）-> router -> END。
+// agent 使用受 json_schema 约束的 PlanModel，确保输出可解析为 Plan。
 func NewPlanner[I, O any](ctx context.Context) *compose.Graph[I, O] {
 	cag := compose.NewGraph[I, O]()
 

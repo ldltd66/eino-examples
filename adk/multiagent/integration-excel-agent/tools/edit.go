@@ -14,6 +14,11 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件实现 edit_file 工具，通过 commandline.Operator 写入/覆盖文件内容。
+// 若文件不存在则创建（权限 0666），已存在则截断重写（不改变原权限）。
+// 支持相对路径：当传入非绝对路径时会基于 context 中的工作目录拼接为绝对路径。
+// 仅支持文本文件写入，不支持 xls/xlsx 二进制表格文件。
 package tools
 
 import (
@@ -28,6 +33,7 @@ import (
 	"github.com/cloudwego/eino-examples/adk/multiagent/integration-excel-agent/params"
 )
 
+// editFileToolInfo 描述 edit_file 工具的名称、用途与参数。
 var editFileToolInfo = &schema.ToolInfo{
 	Name: "edit_file",
 	Desc: `This is a tool for editing file, with parameters including the file path and the content to be edited.
@@ -51,23 +57,28 @@ Notice:
 	}),
 }
 
+// NewEditFileTool 创建 edit_file 工具实例。
 func NewEditFileTool(op commandline.Operator) tool.InvokableTool {
 	return &editFile{op: op}
 }
 
+// editFile edit_file 工具的底层实现。
 type editFile struct {
 	op commandline.Operator
 }
 
+// Info 返回 edit_file 工具的描述信息。
 func (e *editFile) Info(ctx context.Context) (*schema.ToolInfo, error) {
 	return editFileToolInfo, nil
 }
 
+// editFileInput 解析 edit_file 工具入参中的文件路径与内容。
 type editFileInput struct {
 	Path    string `name:"path"`
 	Content string `name:"content"`
 }
 
+// InvokableRun 将 content 写入 path 指定的文件。
 func (e *editFile) InvokableRun(ctx context.Context, argumentsInJSON string, opts ...tool.Option) (string, error) {
 	input := &editFileInput{}
 	err := json.Unmarshal([]byte(argumentsInJSON), input)
@@ -77,6 +88,7 @@ func (e *editFile) InvokableRun(ctx context.Context, argumentsInJSON string, opt
 	if len(input.Path) == 0 {
 		return "path can not be empty", nil
 	}
+	// 相对路径基于工作目录解析为绝对路径
 	if !filepath.IsAbs(input.Path) {
 		wd, ok := params.GetTypedContextParams[string](ctx, params.WorkDirSessionKey)
 		if ok {

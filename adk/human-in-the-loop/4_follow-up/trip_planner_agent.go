@@ -14,6 +14,17 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件构建"行程规划代理（ItineraryAgent）"，一个普通的 ChatModelAgent：
+// - 指令要求它信息充足时直接制定行程；信息缺失时"必须"调用 FollowUpAgent 工具向用户询问兴趣等；
+// - 其工具列表通过 adk.NewAgentTool 挂载了 FollowUpAgent 子代理（见 follow_up_agent.go），
+//   形成"主代理指挥子代理向用户追问"的人机多步流程（本例为人工参与的反馈闭环）。
+//
+// 依赖关系：
+// - github.com/cloudwego/eino/adk: eino ADK 核心包（ChatModelAgent、AgentTool）
+// - github.com/cloudwego/eino/components/tool: 工具接口
+// - github.com/cloudwego/eino/compose: 组合构建工具
+// - github.com/cloudwego/eino-examples/adk/common/model: 通用模型创建
 package main
 
 import (
@@ -28,6 +39,10 @@ import (
 	"github.com/cloudwego/eino-examples/adk/common/model"
 )
 
+// NewItineraryAgent 创建并返回"行程规划代理"。
+//
+// 返回值：
+//   - adk.Agent: 行程规划代理
 func NewItineraryAgent() adk.Agent {
 	ctx := context.Background()
 
@@ -41,6 +56,7 @@ If you are missing information, you MUST use the 'FollowUpAgent' tool to ask the
 		ToolsConfig: adk.ToolsConfig{
 			ToolsNodeConfig: compose.ToolsNodeConfig{
 				Tools: []tool.BaseTool{
+					// 把追问代理封装为工具：信息不足时，规划代理会调用它向用户提问
 					adk.NewAgentTool(ctx, NewFollowUpAgent()),
 				},
 			},

@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// Package infra 封装 Deer-Go 的底层基础设施：
+// 大模型实例初始化（llms.go）、MCP 客户端加载（mcp.go）、链路追踪（tracing.go）、
+// 流式事件回调（logger.go）与提示词模板加载（template.go）。
 package infra
 
 import (

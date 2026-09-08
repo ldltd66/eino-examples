@@ -14,6 +14,15 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件实现"项目经理代理"（ProjectManagerAgent）：
+// 作为 supervisor 框架中的监督者，负责按用户输入与项目需求动态
+// 调度三个子代理（ResearchAgent / CodeAgent / ReviewAgent），
+// 并持有退出工具（ExitTool）以便在任务完成时显式结束流程。
+//
+// 依赖关系：
+// - github.com/cloudwego/eino/adk: ADK 代理接口
+// - github.com/cloudwego/eino/components/model: 工具调用型模型接口
 package agents
 
 import (
@@ -24,6 +33,8 @@ import (
 	"github.com/cloudwego/eino/components/model"
 )
 
+// NewProjectManagerAgent 创建项目经理（监督者）代理：
+// 不自带工具节点，仅负责把任务路由给合适的子代理。
 func NewProjectManagerAgent(ctx context.Context, tcm model.ToolCallingChatModel) (adk.Agent, error) {
 	a, err := adk.NewChatModelAgent(ctx, &adk.ChatModelAgentConfig{
 		Name:        "ProjectManagerAgent",
@@ -41,7 +52,8 @@ func NewProjectManagerAgent(ctx context.Context, tcm model.ToolCallingChatModel)
 - Maintain a professional, organized, and proactive approach to project management.
 `,
 		Model: tcm,
-		Exit:  &adk.ExitTool{},
+		// 挂载退出工具，让代理在完成时显式结束
+		Exit: &adk.ExitTool{},
 	})
 	if err != nil {
 		log.Fatal(err)

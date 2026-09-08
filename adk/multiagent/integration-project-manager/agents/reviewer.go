@@ -14,6 +14,15 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件实现"审查代理"（ReviewAgent）：内部由三个串行子代理组成
+// （question_analysis_agent → generate_review_agent → review_validation_agent）：
+// 先分析研究/编码结果找出关键问题与评估标准，再生成全面客观的评审内容，
+// 最后对评审做准确性、连贯性与公平性校验，为项目管理决策提供依据。
+//
+// 依赖关系：
+// - github.com/cloudwego/eino/adk: ADK 代理接口
+// - github.com/cloudwego/eino/components/model: 工具调用型模型接口
 package agents
 
 import (
@@ -23,8 +32,10 @@ import (
 	"github.com/cloudwego/eino/components/model"
 )
 
+// NewReviewAgent 创建审查代理：组合三个职责分明的串行子代理。
 func NewReviewAgent(ctx context.Context, tcm model.ToolCallingChatModel) (adk.Agent, error) {
-	// these sub-agents don't need description because they'll be set in a fixed workflow.
+	// 这些子代理无需描述，因为它们将在一个固定的串行工作流中运行。
+	// 问题分析代理：分解研究/编码结果，确定关键问题与评估标准
 	questionAnalysisAgent, err := adk.NewChatModelAgent(ctx, &adk.ChatModelAgentConfig{
 		Name:        "question_analysis_agent",
 		Description: "question analysis agent",
@@ -41,6 +52,7 @@ func NewReviewAgent(ctx context.Context, tcm model.ToolCallingChatModel) (adk.Ag
 		return nil, err
 	}
 
+	// 评审生成代理：基于问题分析产出全面、平衡的评审意见
 	generateReviewAgent, err := adk.NewChatModelAgent(ctx, &adk.ChatModelAgentConfig{
 		Name:        "generate_review_agent",
 		Description: "generate review agent",
@@ -57,6 +69,7 @@ func NewReviewAgent(ctx context.Context, tcm model.ToolCallingChatModel) (adk.Ag
 		return nil, err
 	}
 
+	// 评审校验代理：校对评审内容的准确性、连贯性与公平性
 	reviewValidationAgent, err := adk.NewChatModelAgent(ctx, &adk.ChatModelAgentConfig{
 		Name:        "review_validation_agent",
 		Description: "review validation agent",
@@ -73,6 +86,7 @@ func NewReviewAgent(ctx context.Context, tcm model.ToolCallingChatModel) (adk.Ag
 		return nil, err
 	}
 
+	// 以固定顺序串行执行上面三个子代理
 	return adk.NewSequentialAgent(ctx, &adk.SequentialAgentConfig{
 		Name:        "ReviewAgent",
 		Description: "The ReviewAgent is responsible for evaluating research and coding results through a sequential workflow. It orchestrates three key steps—question analysis, review generation, and review validation—to provide well-reasoned assessments that support project management decisions.",

@@ -14,6 +14,17 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件实现 bash 工具：在本地 bash shell 中执行命令并返回输出。
+// - bashToolInfo：工具 schema（名称 "bash"，参数 command）；
+// - NewBashTool：构造函数，接收 commandline.Operator 用于实际执行；
+// - InvokableRun：解析 JSON 参数，调用 Operator.RunCommand 执行命令，
+//   返回格式化的 stdout/stderr，内部错误作为字符串返回（不触发 retry）。
+//
+// 依赖关系：
+// - github.com/cloudwego/eino-ext/components/tool/commandline: Operator 与 CommandOutput
+// - github.com/cloudwego/eino/components/tool、schema: 工具接口与 ToolInfo
+// - github.com/cloudwego/eino-examples/adk/multiagent/deep/utils: 格式化输出
 package tools
 
 import (
@@ -27,6 +38,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+// bashToolInfo 定义 bash 工具的 schema 信息
 var bashToolInfo = &schema.ToolInfo{
 	Name: "bash",
 	Desc: `Run commands in a bash shell
@@ -46,22 +58,27 @@ var bashToolInfo = &schema.ToolInfo{
 	}),
 }
 
+// NewBashTool 构造 bash 工具，使用给定的 Operator 执行命令
 func NewBashTool(op commandline.Operator) tool.InvokableTool {
 	return &bashTool{op: op}
 }
 
+// bashTool 实现 tool.InvokableTool 接口
 type bashTool struct {
 	op commandline.Operator
 }
 
+// Info 返回 bash 工具的 schema 信息
 func (b *bashTool) Info(_ context.Context) (*schema.ToolInfo, error) {
 	return bashToolInfo, nil
 }
 
+// shellInput bash 工具的 JSON 输入参数
 type shellInput struct {
 	Command string `json:"command"`
 }
 
+// InvokableRun 执行 bash 命令：解析参数 → 调用 Operator.RunCommand → 格式化输出
 func (b *bashTool) InvokableRun(ctx context.Context, argumentsInJSON string, opts ...tool.Option) (string, error) {
 	input := &shellInput{}
 	err := json.Unmarshal([]byte(argumentsInJSON), input)

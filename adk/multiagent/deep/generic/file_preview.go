@@ -14,6 +14,22 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件为 deep 代理提供工作目录中文件的"预览"能力：
+// - PreviewPath：并发预览目录下所有文件（最多 10 并发），
+//   .xlsx 用 excelize 解析每个 sheet 的表头（第 1 行）、正文（最多 20 行）、
+//   合并单元格信息；非 .xlsx 文件只记录路径。
+// - getAllFiles：递归收集目录下所有非隐藏文件。
+// - isHiddenFile：判断文件名是否以 '.' 开头（macOS/Unix 隐藏文件）。
+//
+// 数据结构：
+// - PreviewFile：单个文件的预览，含路径与各 sheet 的预览；
+// - SingleFilePreview：单个 sheet 的预览（表头、正文、合并单元格）；
+// - ExcelCell：单元格地址与值。
+//
+// 依赖关系：
+// - github.com/xuri/excelize/v2: Excel 读取
+// - golang.org/x/sync/errgroup: 并发控制
 package generic
 
 import (
@@ -24,11 +40,13 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
+// PreviewFile 表示单个文件的预览信息
 type PreviewFile struct {
 	FilePath           string               `json:"file_path,omitempty" xml:"file_path"`
 	SingleFilePreviews []*SingleFilePreview `json:"single_file_previews,omitempty" xml:"single_file_previews>single_file_preview"`
 }
 
+// SingleFilePreview 表示 Excel 单个 sheet 的预览：表头、正文、合并单元格
 type SingleFilePreview struct {
 	SheetName   string         `json:"sheet_name,omitempty" xml:"sheet_name"`
 	Header      []*ExcelCell   `json:"header" xml:"header"`
@@ -36,11 +54,15 @@ type SingleFilePreview struct {
 	MergedCells []*ExcelCell   `json:"merged_cells,omitempty" xml:"merged_cells>merged_cell"`
 }
 
+// ExcelCell 表示一个单元格：Address 为坐标（如 "B1:D1" 表范围，"B1" 表单格），
+// Value 为单元格的文本值。
 type ExcelCell struct {
-	Address string `json:"address,omitempty" xml:"address"` // B1:D1 表示 B1 到 D1 范围的单元格, B1 表示单个单元格
-	Value   string `json:"value,omitempty" xml:"value"`     // 单元格的值
+	Address string `json:"address,omitempty" xml:"address"`
+	Value   string `json:"value,omitempty" xml:"value"`
 }
 
+// PreviewPath 并发预览目录下所有文件（最多 10 并发）。
+// .xlsx 文件解析 sheet/表头/正文/合并单元格；其他文件只记录路径。
 func PreviewPath(path string) ([]*PreviewFile, error) {
 	filePaths, err := getAllFiles(path)
 	if err != nil {
@@ -60,7 +82,7 @@ func PreviewPath(path string) ([]*PreviewFile, error) {
 				pf *PreviewFile
 				e  error
 			)
-			if ext := filepath.Ext(fp); ext != ".xlsx" { // .xls not support
+			if ext := filepath.Ext(fp); ext != ".xlsx" { // .xls 不支持
 				pf = &PreviewFile{FilePath: fp}
 			} else {
 				pf, e = previewExcelDocument(path)
@@ -78,6 +100,8 @@ func PreviewPath(path string) ([]*PreviewFile, error) {
 	return resp, nil
 }
 
+// getAllFiles 递归收集目录下所有非隐藏文件。
+// 若路径是文件（非目录），直接返回该路径。
 func getAllFiles(path string) ([]string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -113,6 +137,7 @@ func getAllFiles(path string) ([]string, error) {
 	return files, nil
 }
 
+// previewExcelDocument 打开 Excel 文件并为每个 sheet 生成预览。
 func previewExcelDocument(filePath string) (*PreviewFile, error) {
 	f, err := excelize.OpenFile(filePath)
 	if err != nil {
@@ -137,6 +162,7 @@ func previewExcelDocument(filePath string) (*PreviewFile, error) {
 	return pf, nil
 }
 
+// parseSheet 解析单个 sheet：提取合并单元格、表头（第 1 行）、正文（第 2~20 行）。
 func parseSheet(f *excelize.File, sheetName string) (*SingleFilePreview, error) {
 	preview := &SingleFilePreview{
 		SheetName:   sheetName,
@@ -212,6 +238,7 @@ func parseSheet(f *excelize.File, sheetName string) (*SingleFilePreview, error) 
 	return preview, nil
 }
 
+// isHiddenFile 判断文件名是否以 '.' 开头（隐藏文件）。
 func isHiddenFile(name string) bool {
 	return len(name) > 0 && name[0] == '.'
 }

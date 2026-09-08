@@ -14,6 +14,21 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件是"规划-执行-重规划（Plan-Execute-Replan）"多代理示例的程序入口：
+// 1. 若配置了 COZE 循环上传则开启 trace span；
+// 2. 构建规划者、执行者、重规划者（见 agent 包）并用 planexecute 组装为入口代理
+//    （最多循环 20 次）；
+// 3. 运行查询："下个月北京 3 日游，需纽约出发机票、酒店推荐与必看景点"
+//    （今天 2025-09-09，行程信息不明确，执行者会通过 ask_for_clarification 工具
+//    在终端向用户澄清，例如询问出发日期）；
+// 4. 循环消费并打印事件，记录最后一条输出消息作为 span 结束信息。
+//
+// 依赖关系：
+// - github.com/cloudwego/eino/adk: eino ADK 核心包（Runner、消息提取）
+// - github.com/cloudwego/eino/adk/prebuilt/planexecute: 规划-执行-重规划框架
+// - github.com/cloudwego/eino-examples/adk/common/{prints,trace}: 事件打印、调用链追踪
+// - github.com/cloudwego/eino-examples/adk/multiagent/plan-execute-replan/agent: 三个子代理的构建
 package main
 
 import (
@@ -32,29 +47,34 @@ import (
 func main() {
 	ctx := context.Background()
 
+	// 若配置了 COZE 循环上传，则开启 trace
 	traceCloseFn, startSpanFn := trace.AppendCozeLoopCallbackIfConfigured(ctx)
 	defer traceCloseFn(ctx)
 
+	// 规划者
 	planAgent, err := agent.NewPlanner(ctx)
 	if err != nil {
 		log.Fatalf("agent.NewPlanner failed, err: %v", err)
 	}
 
+	// 执行者
 	executeAgent, err := agent.NewExecutor(ctx)
 	if err != nil {
 		log.Fatalf("agent.NewExecutor failed, err: %v", err)
 	}
 
+	// 重规划者
 	replanAgent, err := agent.NewReplanAgent(ctx)
 	if err != nil {
 		log.Fatalf("agent.NewReplanAgent failed, err: %v", err)
 	}
 
+	// 组装为"规划-执行-重规划"入口代理
 	entryAgent, err := planexecute.New(ctx, &planexecute.Config{
 		Planner:       planAgent,
 		Executor:      executeAgent,
 		Replanner:     replanAgent,
-		MaxIterations: 20,
+		MaxIterations: 20, // 最多 20 次规划-执行循环
 	})
 	if err != nil {
 		log.Fatalf("NewPlanExecuteAgent failed, err: %v", err)
@@ -64,10 +84,12 @@ func main() {
 		Agent: entryAgent,
 	})
 
+	// 用户请求（信息不完整，会触发澄清工具）
 	query := `Plan a 3-day trip to Beijing in Next Month. I need flights from New York, hotel recommendations, and must-see attractions.
 Today is 2025-09-09.`
 	ctx, endSpanFn := startSpanFn(ctx, "plan-execute-replan", query)
 	iter := r.Query(ctx, query)
+	// 消费全部事件：打印事件，记录最后一条助手输出消息
 	var lastMessage adk.Message
 	for {
 		event, ok := iter.Next()
@@ -86,6 +108,6 @@ Today is 2025-09-09.`
 
 	endSpanFn(ctx, lastMessage)
 
-	// wait for all span to be ended
+	// 等待所有 span 上传完成
 	time.Sleep(5 * time.Second)
 }

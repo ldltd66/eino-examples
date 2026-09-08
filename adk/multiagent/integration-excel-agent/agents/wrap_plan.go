@@ -14,6 +14,11 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件实现 write2PlanMDWrapper 代理包装器：
+// 在内部代理运行结束（Action.Exit 或流结束）后，将会话中的计划与已执行步骤
+// 汇总为完整计划（FullPlan），并写入工作目录下的 plan.md。
+// 用于在每轮 planexecute 迭代结束后同步更新计划文档，供用户查看进度。
 package agents
 
 import (
@@ -32,23 +37,28 @@ import (
 	"github.com/cloudwego/eino-examples/adk/multiagent/integration-excel-agent/utils"
 )
 
+// NewWrite2PlanMDWrapper 将 a 包装为带 plan.md 更新能力的代理。
 func NewWrite2PlanMDWrapper(a adk.Agent, op commandline.Operator) adk.Agent {
 	return &write2PlanMDWrapper{a: a, op: op}
 }
 
+// write2PlanMDWrapper 包装代理：透传被包装代理，并在其结束后更新 plan.md。
 type write2PlanMDWrapper struct {
 	a  adk.Agent
 	op commandline.Operator
 }
 
+// Name 透传被包装代理的名称。
 func (r *write2PlanMDWrapper) Name(ctx context.Context) string {
 	return r.a.Name(ctx)
 }
 
+// Description 透传被包装代理的描述。
 func (r *write2PlanMDWrapper) Description(ctx context.Context) string {
 	return r.a.Description(ctx)
 }
 
+// Run 运行被包装代理，并在其退出后（正常结束或 Exit 动作）调 write2PlanMD 更新计划文档。
 func (r *write2PlanMDWrapper) Run(ctx context.Context, input *adk.AgentInput, options ...adk.AgentRunOption) *adk.AsyncIterator[*adk.AgentEvent] {
 	iter := r.a.Run(ctx, input, options...)
 	nIter, gen := adk.NewAsyncIteratorPair[*adk.AgentEvent]()
@@ -88,6 +98,7 @@ func (r *write2PlanMDWrapper) Run(ctx context.Context, input *adk.AgentInput, op
 	return nIter
 }
 
+// write2PlanMD 读取会话中的计划与已执行步骤，构建完整计划并写入 plan.md。
 func write2PlanMD(ctx context.Context, op commandline.Operator) error {
 	var executedSteps []planexecute.ExecutedStep
 	var plan *generic.Plan
@@ -118,6 +129,7 @@ func write2PlanMD(ctx context.Context, op commandline.Operator) error {
 	return nil
 }
 
+// buildFullPlans 将已执行步骤与剩余计划步骤合并为完整的 FullPlan 列表。
 func buildFullPlans(plan *generic.Plan, executedSteps []planexecute.ExecutedStep, files []*generic.SubmitResultFile) []*generic.FullPlan {
 	var plans []*generic.FullPlan
 	for i, step := range executedSteps {

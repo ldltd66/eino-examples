@@ -35,6 +35,13 @@ import (
 	"github.com/cloudwego/eino-examples/flow/agent/deer-go/biz/model"
 )
 
+// loadCoderMsg 加载程序员提示词并构造输入消息，逻辑与 loadResearcherMsg 类似：
+// 挑选计划中第一个未执行步骤，将标题/描述/locale 拼装为 UserMessage 作为编程任务。
+// 参数:
+//   - name: 提示词模板名
+//   - opts: 附加参数（本例未用）
+//
+// 返回值: 格式化后的消息列表、错误
 func loadCoderMsg(ctx context.Context, name string, opts ...any) (output []*schema.Message, err error) {
 	err = compose.ProcessState[*model.State](ctx, func(_ context.Context, state *model.State) error {
 		sysPrompt, err := infra.GetPromptTemplate(ctx, name)
@@ -77,6 +84,8 @@ func loadCoderMsg(ctx context.Context, name string, opts ...any) (output []*sche
 	return output, err
 }
 
+// routerCoder 记录编程执行结果并流转：将第一个未执行步骤的 ExecutionRes 填充为
+// 输出内容，然后回到 consts.ResearchTeam 继续调度下一个步骤。
 func routerCoder(ctx context.Context, input *schema.Message, opts ...any) (output string, err error) {
 	// ilog.EventInfo(ctx, "routerResearcher", "input", input)
 	last := input
@@ -98,6 +107,8 @@ func routerCoder(ctx context.Context, input *schema.Message, opts ...any) (outpu
 	return output, nil
 }
 
+// modifyCoderfunc 是编程 Agent 的 MessageModifier：与 modifyInputfunc 相同的
+// 超长输入裁剪策略（单条消息超 50000 字符时截取末尾）。
 func modifyCoderfunc(ctx context.Context, input []*schema.Message) []*schema.Message {
 	sum := 0
 	maxLimit := 50000
@@ -117,9 +128,14 @@ func modifyCoderfunc(ctx context.Context, input []*schema.Message) []*schema.Mes
 	return input
 }
 
+// NewCoder 构建"程序员"子图（Coder Agent，基于 React 模式）：
+// START -> load -> agent（react.ReactAgent）-> router -> END。
+// 它只绑定名称以 "python" 开头的 MCP 服务器工具（如代码执行/文件操作），
+// 用于完成代码类步骤。
 func NewCoder[I, O any](ctx context.Context) *compose.Graph[I, O] {
 	cag := compose.NewGraph[I, O]()
 
+	// 仅收集 python 系 MCP 服务器的工具给程序员使用
 	researchTools := []tool.BaseTool{}
 	for mcpName, cli := range infra.MCPServer {
 		ts, err := mcp.GetTools(ctx, &mcp.Config{Cli: cli})

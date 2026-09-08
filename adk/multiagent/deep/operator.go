@@ -14,6 +14,17 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件实现 LocalOperator，为 deep 代理提供本地文件系统与命令行执行能力：
+// - ReadFile：读取指定路径文件内容并返回字符串；
+// - WriteFile：将内容写入指定路径（权限 0666）；
+// - IsDirectory/Exists：为简化实现，直接返回 true；
+// - RunCommand：从 context 中取出工作目录，在对应平台上执行系统命令（Windows 用 cmd.exe /C，
+//   其他系统用 /bin/sh -c），返回 stdout 与 stderr。
+//
+// 依赖关系：
+// - github.com/cloudwego/eino-examples/adk/multiagent/deep/params: 工作目录等参数读取
+// - github.com/cloudwego/eino-ext/components/tool/commandline: Operator 接口与 CommandOutput
 package main
 
 import (
@@ -29,8 +40,10 @@ import (
 	"github.com/cloudwego/eino-ext/components/tool/commandline"
 )
 
+// LocalOperator 实现 commandline.Operator 接口，提供本地文件与命令行操作。
 type LocalOperator struct{}
 
+// ReadFile 读取指定路径文件，返回其文本内容（读取失败时返回错误信息而非 error）。
 func (l *LocalOperator) ReadFile(ctx context.Context, path string) (string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -39,18 +52,23 @@ func (l *LocalOperator) ReadFile(ctx context.Context, path string) (string, erro
 	return string(b), nil
 }
 
+// WriteFile 将内容写入指定路径（权限 0666，已存在则截断）。
 func (l *LocalOperator) WriteFile(ctx context.Context, path, content string) error {
 	return os.WriteFile(path, []byte(content), 0o666)
 }
 
+// IsDirectory 判断路径是否为目录（简化实现，始终返回 true）。
 func (l *LocalOperator) IsDirectory(ctx context.Context, path string) (bool, error) {
 	return true, nil
 }
 
+// Exists 判断路径是否存在（简化实现，始终返回 true）。
 func (l *LocalOperator) Exists(ctx context.Context, path string) (bool, error) {
 	return true, nil
 }
 
+// RunCommand 在工作目录中执行系统命令，返回 stdout 与 stderr。
+// 工作目录从 context 参数中读取；Windows 使用 cmd.exe，其他平台使用 /bin/sh。
 func (l *LocalOperator) RunCommand(ctx context.Context, command []string) (*commandline.CommandOutput, error) {
 	wd, ok := params.GetTypedContextParams[string](ctx, params.WorkDirSessionKey)
 	if !ok {
@@ -60,8 +78,10 @@ func (l *LocalOperator) RunCommand(ctx context.Context, command []string) (*comm
 	var shellCmd []string
 	switch runtime.GOOS {
 	case "windows":
+		// Windows 环境使用 cmd.exe
 		shellCmd = append([]string{"cmd.exe", "/C"}, command...)
 	default:
+		// Unix 环境使用 /bin/sh
 		shellCmd = []string{"/bin/sh", "-c", strings.Join(command, " ")}
 	}
 

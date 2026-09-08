@@ -14,6 +14,11 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件定义 CodeAgent 子代理：专门的 Excel 文件代码处理代理。
+// 它根据任务生成并执行 Python 代码（pandas 数据分析、matplotlib 绘图、
+// openpyxl 读写 Excel），并通过包装后的工具集执行 bash、文件浏览、
+// 文件读写与 Python 脚本运行等操作。
 package executor
 
 import (
@@ -32,6 +37,7 @@ import (
 	"github.com/cloudwego/eino-examples/adk/multiagent/integration-excel-agent/utils"
 )
 
+// newCodeAgent 创建 CodeAgent 聊天模型代理。
 func newCodeAgent(ctx context.Context, operator commandline.Operator) (adk.Agent, error) {
 	cm, err := utils.NewChatModel(ctx,
 		utils.WithMaxTokens(14125),
@@ -42,6 +48,7 @@ func newCodeAgent(ctx context.Context, operator commandline.Operator) (adk.Agent
 		return nil, err
 	}
 
+	// 请求预处理：先修复工具入参中的非法 JSON
 	preprocess := []tools.ToolRequestPreprocess{tools.ToolRequestRepairJSON}
 
 	ca, err := adk.NewChatModelAgent(ctx, &adk.ChatModelAgentConfig{
@@ -68,6 +75,7 @@ Notice:
 		Model: cm,
 		ToolsConfig: adk.ToolsConfig{
 			ToolsNodeConfig: compose.ToolsNodeConfig{
+				// 代码代理可用工具：bash、目录树、文件写入、文件读取、Python 运行
 				Tools: []tool.BaseTool{
 					tools.NewWrapTool(tools.NewBashTool(operator), preprocess, []tools.ToolResponsePostprocess{tools.FilePostProcess}),
 					tools.NewWrapTool(tools.NewTreeTool(operator), preprocess, nil),
@@ -78,11 +86,13 @@ Notice:
 			},
 		},
 		GenModelInput: func(ctx context.Context, instruction string, input *adk.AgentInput) ([]adk.Message, error) {
+			// 从 context 参数中读取工作目录
 			wd, ok := params.GetTypedContextParams[string](ctx, params.WorkDirSessionKey)
 			if !ok {
 				return nil, fmt.Errorf("work dir not found")
 			}
 
+			// 将工作目录、用户查询、当前时间注入提示词模板
 			tpl := prompt.FromMessages(schema.Jinja2,
 				schema.SystemMessage(instruction),
 				schema.UserMessage(`WorkingDirectory: {{ working_dir }}

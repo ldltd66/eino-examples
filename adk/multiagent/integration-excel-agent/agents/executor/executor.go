@@ -14,6 +14,12 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件定义 Excel 数据处理任务的执行代理（Executor）：
+// - planexecute.NewExecutor 创建执行者代理，驱动模型在给定计划上按步执行；
+// - 执行者通过工具调用 CodeAgent（编写并执行 Python 处理 Excel）与 WebSearchAgent
+//   （网络搜索）完成任务；
+// - 输入中注入用户目标、完整计划、已执行步骤与当前待执行步骤。
 package executor
 
 import (
@@ -30,6 +36,7 @@ import (
 	"github.com/cloudwego/eino-examples/adk/multiagent/integration-excel-agent/utils"
 )
 
+// executorPrompt 执行代理的提示词模板。
 var executorPrompt = prompt.FromMessages(schema.FString,
 	schema.SystemMessage(`You are a diligent and meticulous executor agent. Follow the given plan and execute your tasks carefully and thoroughly.
 
@@ -48,6 +55,7 @@ Notice:
 ## Your task is to execute the first step, which is: 
 {step}`))
 
+// NewExecutor 创建执行代理：模型 + CodeAgent/WebSearchAgent 工具。
 func NewExecutor(ctx context.Context, operator commandline.Operator) (adk.Agent, error) {
 	cm, err := utils.NewChatModel(ctx,
 		utils.WithMaxTokens(4096),
@@ -58,16 +66,19 @@ func NewExecutor(ctx context.Context, operator commandline.Operator) (adk.Agent,
 		return nil, err
 	}
 
+	// 代码代理：编写并执行 Python 处理 Excel 文件
 	ca, err := newCodeAgent(ctx, operator)
 	if err != nil {
 		return nil, err
 	}
 
+	// 网络搜索代理：联网搜索补充信息
 	sa, err := newWebSearchAgent(ctx)
 	if err != nil {
 		return nil, err
 	}
 
+	// 组装 planexecute 执行者
 	a, err := planexecute.NewExecutor(ctx, &planexecute.ExecutorConfig{
 		Model: cm,
 		ToolsConfig: adk.ToolsConfig{
@@ -79,6 +90,7 @@ func NewExecutor(ctx context.Context, operator commandline.Operator) (adk.Agent,
 			},
 		},
 		MaxIterations: 20,
+		// 生成模型输入：注入用户目标、计划、已执行步骤与当前步骤
 		GenInputFn: func(ctx context.Context, in *planexecute.ExecutionContext) ([]adk.Message, error) {
 			planContent, err := in.Plan.MarshalJSON()
 			if err != nil {

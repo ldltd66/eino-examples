@@ -31,6 +31,12 @@ import (
 
 // 子图流转函数，由上一个子图决定接下来流转到哪个agent
 // 并将其name写入 state.Goto ，该函数读取 state.Goto 并将控制权交给对应agent
+// agentHandOff 是各子图之后的流转（分支）函数：读取 state.Goto 拿到目标 Agent 名，
+// 并将控制权交给该 Agent（或 END）。
+// 参数:
+//   - input: 上一个子图的输出（此处仅用于日志）
+//
+// 返回值: 下一个 Agent 节点名、错误
 func agentHandOff(ctx context.Context, input string) (next string, err error) {
 	defer func() {
 		ilog.EventInfo(ctx, "agent_hand_off", "input", input, "next", next)
@@ -43,6 +49,14 @@ func agentHandOff(ctx context.Context, input string) (next string, err error) {
 }
 
 // Builder 初始化全部子图并连接
+// Builder 负责组装 Deer-Go 的"总图"（EinoDeer）：初始化 coordinator、planner、
+// reporter、research_team、researcher、coder、background_investigator、human 等全部
+// 子图，注册为图节点并用 agentHandOff 分支实现节点间手递手流转。
+// 编译时启用 checkPoint 存储，支持人机交互中断后的现场恢复。
+// 参数:
+//   - genFunc: 初始 LocalState（State）的生成函数
+//
+// 返回值: 编译完成、可运行的图（Runnable）
 func Builder[I, O, S any](ctx context.Context, genFunc compose.GenLocalState[S]) compose.Runnable[I, O] {
 	//tools := map[string]Tool{}
 	//for _, cli := range llms.MCPServer {
@@ -63,6 +77,7 @@ func Builder[I, O, S any](ctx context.Context, genFunc compose.GenLocalState[S])
 		compose.WithGenLocalState(genFunc),
 	)
 
+	// 分支可选的目标节点集合（含 END），供 agentHandOff 作为 Goto 的合法取值
 	outMap := map[string]bool{
 		consts.Coordinator:            true,
 		consts.Planner:                true,

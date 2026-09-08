@@ -14,6 +14,14 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件定义 Report 报告代理：读取 planexecute 环节产生的文件，
+// 分析数据与信息并生成综合报告。
+// - 可选配置 ARK_VISION_MODEL 视觉模型，提供图片内容描述能力（image_reader 工具）；
+// - 工具集包含 bash/tree/edit_file/read_file/submit_result（以及可选的 image_reader）；
+// - submit_result 返回的 AgentName 会被直接用作下游跳转目标（ReturnDirectly），
+//   即报告完成后立即结束工作流；
+// - 输入注入用户查询、输入文件目录、工作目录、目录文件清单与计划详情。
 package report
 
 import (
@@ -37,6 +45,7 @@ import (
 	"github.com/cloudwego/eino-examples/adk/multiagent/integration-excel-agent/utils"
 )
 
+// NewReportAgent 创建报告代理。
 func NewReportAgent(ctx context.Context, operator commandline.Operator) (adk.Agent, error) {
 	cm, err := utils.NewChatModel(ctx,
 		utils.WithMaxTokens(15000),
@@ -47,6 +56,7 @@ func NewReportAgent(ctx context.Context, operator commandline.Operator) (adk.Age
 		return nil, err
 	}
 
+	// 可选：配置 ARK 视觉模型，提供图片阅读工具
 	var imageReaderTool tool.InvokableTool
 	if modelName := os.Getenv("ARK_VISION_MODEL"); modelName != "" {
 		visionModel, err := ark.NewChatModel(ctx, &ark.ChatModelConfig{
@@ -61,6 +71,7 @@ func NewReportAgent(ctx context.Context, operator commandline.Operator) (adk.Age
 		imageReaderTool = tools.NewToolImageReader(visionModel)
 	}
 
+	// 报告代理工具集：文件/命令操作 + 提交结果
 	preprocess := []tools.ToolRequestPreprocess{tools.ToolRequestRepairJSON}
 	agentTools := []tool.BaseTool{
 		tools.NewWrapTool(tools.NewBashTool(operator), preprocess, nil),
@@ -96,16 +107,19 @@ If the file contains charts or visualizations, the agent will reference them app
 			ReturnDirectly: tools.SubmitResultReturnDirectly,
 		},
 		GenModelInput: func(ctx context.Context, instruction string, input *adk.AgentInput) ([]adk.Message, error) {
+			// 仅保留最后一条（planexecute 的输出）作为用户消息
 			planExecuteResult := input.Messages
 			if len(input.Messages) > 0 && input.Messages[len(input.Messages)-1].Role == schema.Tool {
 				planExecuteResult = []*schema.Message{input.Messages[len(input.Messages)-1]}
 			}
 
+			// 读取 context 中的输入文件目录与工作目录
 			fp, ok := params.GetTypedContextParams[string](ctx, params.FilePathSessionKey)
 			if !ok {
 				return nil, fmt.Errorf("file path session key not found")
 			}
 
+			// 从会话中读取完整计划并格式化为缩进 JSON
 			plan, ok := utils.GetSessionValue[*generic.Plan](ctx, planexecute.PlanSessionKey)
 			if !ok {
 				return nil, fmt.Errorf("plan not found")
@@ -121,6 +135,7 @@ If the file contains charts or visualizations, the agent will reference them app
 				return nil, fmt.Errorf("work dir not found")
 			}
 
+			// 列出工作目录中的所有交付文件
 			files, err := generic.ListDir(wd)
 			if err != nil {
 				return nil, err
@@ -139,6 +154,7 @@ Current Time: {{ current_time }}
 {{ plan }}
 `))
 
+			// 将查询、文件信息与计划注入提示词模板
 			msgs, err := tpl.Format(ctx, map[string]any{
 				"file_path":      fp,
 				"work_dir":       wd,

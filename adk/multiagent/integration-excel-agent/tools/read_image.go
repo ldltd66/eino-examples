@@ -14,6 +14,12 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件实现 image_reader 工具，用于描述一张图片的内容。
+// 其内部调用视觉多模态模型（visionModel）对图片进行理解并返回描述文本：
+// - 读取指定路径的图片文件，转换为 data URL（base64 编码）；
+// - 构造包含系统消息、用户问题与图片的多模态消息列表；
+// - 调用视觉模型生成对图片的描述。
 package tools
 
 import (
@@ -31,6 +37,7 @@ import (
 	jsoniter "github.com/json-iterator/go"
 )
 
+// toolImageReaderInfo 描述 image_reader 工具的名称、用途与参数。
 var toolImageReaderInfo = &schema.ToolInfo{
 	Name: "image_reader",
 	Desc: "Tool for describing image content",
@@ -48,18 +55,22 @@ var toolImageReaderInfo = &schema.ToolInfo{
 	}),
 }
 
+// NewToolImageReader 创建 image_reader 工具实例，需要传入视觉模型。
 func NewToolImageReader(visionModel model.BaseChatModel) tool.InvokableTool {
 	return &localToolImageReader{visionModel: visionModel}
 }
 
+// localToolImageReader image_reader 工具的底层实现。
 type localToolImageReader struct {
 	visionModel model.BaseChatModel
 }
 
+// Info 返回 image_reader 工具的描述信息。
 func (t *localToolImageReader) Info(ctx context.Context) (*schema.ToolInfo, error) {
 	return toolImageReaderInfo, nil
 }
 
+// InvokableRun 读取图片并调用视觉模型生成对图片的描述。
 func (t *localToolImageReader) InvokableRun(ctx context.Context, argumentsInJSON string, opts ...tool.Option) (string, error) {
 	var params struct {
 		Query     string `json:"query"`
@@ -82,6 +93,7 @@ func (t *localToolImageReader) InvokableRun(ctx context.Context, argumentsInJSON
 		return fmt.Sprintf("read file error: %v, file path: %v", err, params.ImagePath), nil
 	}
 
+	// 将图片文件编码为 data URL，供多模态消息引用
 	mimeType := http.DetectContentType(fc)
 	b64 := base64.StdEncoding.EncodeToString(fc)
 	url := fmt.Sprintf("data:%s;base64,%s", mimeType, b64)
@@ -105,6 +117,7 @@ func (t *localToolImageReader) InvokableRun(ctx context.Context, argumentsInJSON
 		},
 	}
 
+	// 调用视觉多模态模型生成对图片内容的描述
 	resp, err := t.visionModel.Generate(ctx, msgs)
 	if err != nil {
 		return "", err

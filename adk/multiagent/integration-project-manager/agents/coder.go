@@ -14,6 +14,16 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件实现"编码代理"（CodeAgent）：内置一个知识库问答工具
+// knowledge_base（Mock，返回 Python/Java/JavaScript/SQL/依赖注入等
+// 通用问题答案），代理通过该工具回查编程最佳实践，从而产出高质量代码。
+//
+// 依赖关系：
+// - github.com/cloudwego/eino/adk: ADK 代理接口
+// - github.com/cloudwego/eino/components/model: 工具调用型模型接口
+// - github.com/cloudwego/eino/components/tool、tool/utils: 工具接口与推断
+// - github.com/cloudwego/eino/compose: 工具节点配置
 package agents
 
 import (
@@ -27,19 +37,24 @@ import (
 	"github.com/cloudwego/eino/compose"
 )
 
+// NewCodeAgent 创建编码代理：以工具调用型模型为基座，
+// 挂载 knowledge_base 工具，支持最多 3 轮工具调用。
 func NewCodeAgent(ctx context.Context, tcm model.ToolCallingChatModel) (adk.Agent, error) {
+	// knowledge_base 工具入参：搜索查询与可选的用户上下文
 	type RAGInput struct {
 		Query   string  `json:"query" jsonschema_description:"query for search"`
 		Context *string `json:"context" jsonschema_description:"user input context"`
 	}
+	// knowledge_base 工具出参：命中的文档列表
 	type RAGOutput struct {
 		Documents []string `json:"documents"`
 	}
+	// 构造知识库检索工具（此处为 Mock，可替换为真实知识库检索）
 	knowledgeBaseTool, err := utils.InferTool(
 		"knowledge_base",
 		"knowledge base which could answer common questions, provide specific reasons for answers, and improve accuracy",
 		func(ctx context.Context, input *RAGInput) (output *RAGOutput, err error) {
-			// replace it with real knowledge base search
+			// 用真实的知识库检索替换这里
 			if input.Query == "" {
 				return nil, fmt.Errorf("RAG Input query is required")
 			}

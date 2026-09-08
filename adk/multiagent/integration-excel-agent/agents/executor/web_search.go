@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件定义 WebSearchAgent 子代理：基于 ReAct 模式使用 DuckDuckGo 文本搜索工具
+// 完成网络搜索任务，供执行代理在需要联网补充信息时调用。
 package executor
 
 import (
@@ -27,6 +30,7 @@ import (
 	"github.com/cloudwego/eino-examples/adk/multiagent/integration-excel-agent/utils"
 )
 
+// newWebSearchAgent 创建 WebSearchAgent 聊天模型代理。
 func newWebSearchAgent(ctx context.Context) (adk.Agent, error) {
 	cm, err := utils.NewChatModel(ctx)
 	if err != nil {

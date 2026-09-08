@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件实现 tree 工具，通过 commandline.Operator 查看指定路径下的
+// 目录树结构（调用系统 find 命令），返回该路径下完整的目录树。
 package tools
 
 import (
@@ -27,6 +30,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+// treeToolInfo 描述 tree 工具的名称、用途与参数。
 var treeToolInfo = &schema.ToolInfo{
 	Name: "tree",
 	Desc: "This tool is used to view the directory tree structure; the parameter is the path to be viewed, and it returns the complete directory tree structure under that path.",
@@ -39,22 +43,27 @@ var treeToolInfo = &schema.ToolInfo{
 	}),
 }
 
+// NewTreeTool 创建 tree 工具实例。
 func NewTreeTool(op commandline.Operator) tool.InvokableTool {
 	return &tree{op: op}
 }
 
+// tree tree 工具的底层实现。
 type tree struct {
 	op commandline.Operator
 }
 
+// Info 返回 tree 工具的描述信息。
 func (t *tree) Info(ctx context.Context) (*schema.ToolInfo, error) {
 	return treeToolInfo, nil
 }
 
+// treeInput 解析 tree 工具入参中的目录路径。
 type treeInput struct {
 	Path string `json:"path"`
 }
 
+// InvokableRun 查看指定目录的目录树结构。
 func (t *tree) InvokableRun(ctx context.Context, argumentsInJSON string, opts ...tool.Option) (string, error) {
 	input := &treeInput{}
 

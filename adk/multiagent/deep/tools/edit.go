@@ -14,6 +14,18 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件实现 edit_file 工具：将指定内容写入本地文件。
+// - editFileToolInfo：工具 schema（名称 "edit_file"，参数 path + content）；
+// - NewEditFileTool：构造函数，接收 Operator；
+// - InvokableRun：解析参数后调用 Operator.WriteFile 写入文件。
+//
+// 注意：写入的是完整内容（非增量），文件不存在则创建，已存在则截断。
+// 仅支持文本文件，不支持 xls/xlsx。
+//
+// 依赖关系：
+// - github.com/cloudwego/eino-ext/components/tool/commandline: Operator 接口
+// - github.com/cloudwego/eino/components/tool、schema: 工具接口与 ToolInfo
 package tools
 
 import (
@@ -25,6 +37,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+// editFileToolInfo 定义 edit_file 工具的 schema 信息
 var editFileToolInfo = &schema.ToolInfo{
 	Name: "edit_file",
 	Desc: `This is a tool for editing file, with parameters including the file path and the content to be edited.
@@ -48,23 +61,28 @@ Notice:
 	}),
 }
 
+// NewEditFileTool 构造 edit_file 工具
 func NewEditFileTool(op commandline.Operator) tool.InvokableTool {
 	return &editFile{op: op}
 }
 
+// editFile 实现 tool.InvokableTool 接口
 type editFile struct {
 	op commandline.Operator
 }
 
+// Info 返回 edit_file 工具的 schema 信息
 func (e *editFile) Info(ctx context.Context) (*schema.ToolInfo, error) {
 	return editFileToolInfo, nil
 }
 
+// editFileInput edit_file 工具的 JSON 输入参数
 type editFileInput struct {
 	Path    string `name:"path"`
 	Content string `name:"content"`
 }
 
+// InvokableRun 解析参数并调用 Operator.WriteFile 写入文件
 func (e *editFile) InvokableRun(ctx context.Context, argumentsInJSON string, opts ...tool.Option) (string, error) {
 	input := &editFileInput{}
 	err := json.Unmarshal([]byte(argumentsInJSON), input)

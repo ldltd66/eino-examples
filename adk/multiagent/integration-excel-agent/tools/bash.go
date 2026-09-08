@@ -14,6 +14,10 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件实现 bash 工具，通过 commandline.Operator 在本地执行 shell 命令，
+// 并将命令结果（stdout/stderr/退出码）格式化为对模型友好的字符串返回。
+// 支持在多次调用之间保持状态（持久化工作目录环境）。
 package tools
 
 import (
@@ -27,6 +31,7 @@ import (
 	"github.com/cloudwego/eino/schema"
 )
 
+// bashToolInfo 描述 bash 工具的名称、用途与参数。
 var bashToolInfo = &schema.ToolInfo{
 	Name: "bash",
 	Desc: `Run commands in a bash shell
@@ -46,22 +51,27 @@ var bashToolInfo = &schema.ToolInfo{
 	}),
 }
 
+// NewBashTool 创建 bash 工具实例。
 func NewBashTool(op commandline.Operator) tool.InvokableTool {
 	return &bashTool{op: op}
 }
 
+// bashTool bash 工具的底层实现。
 type bashTool struct {
 	op commandline.Operator
 }
 
+// Info 返回 bash 工具的描述信息。
 func (b *bashTool) Info(_ context.Context) (*schema.ToolInfo, error) {
 	return bashToolInfo, nil
 }
 
+// shellInput 解析 bash 工具入参中的命令。
 type shellInput struct {
 	Command string `json:"command"`
 }
 
+// InvokableRun 执行 bash 命令并返回格式化后的输出。
 func (b *bashTool) InvokableRun(ctx context.Context, argumentsInJSON string, opts ...tool.Option) (string, error) {
 	input := &shellInput{}
 	err := json.Unmarshal([]byte(argumentsInJSON), input)

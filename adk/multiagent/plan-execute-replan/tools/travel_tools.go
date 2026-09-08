@@ -14,6 +14,21 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件为"规划-执行-重规划"旅行示例提供模拟的旅行检索工具：
+// - get_weather：按城市 + 日期查询天气（预置几座城市，其余用一致哈希生成确定性结果）；
+// - search_flights：搜索两城市间的航班（生成 3 条确定性航班）；
+// - search_hotels：搜索城市酒店（生成 4 家确定性酒店）；
+// - search_attractions：搜索城市景点（预置北京/巴黎/东京数据，可分类过滤；
+//   未知城市用一致哈希生成 3 个景点）；
+// - ask_for_clarification：见 ask_for_clarification.go。
+// GetAllTravelTools 汇总返回全部旅行工具（含澄清工具）。
+//
+// 说明：所有"随机"数据均通过 consistentHashing（FNV-1a）生成，相同输入
+// 始终得到相同输出，便于演示且无需真实外部服务。
+//
+// 依赖关系：
+// - github.com/cloudwego/eino/components/tool: 工具接口与推断
 package tools
 
 import (
@@ -25,13 +40,13 @@ import (
 	"github.com/cloudwego/eino/components/tool/utils"
 )
 
-// WeatherRequest represents a weather query request
+// WeatherRequest 表示天气查询请求
 type WeatherRequest struct {
 	City string `json:"city" jsonschema_description:"City name to get weather for"`
 	Date string `json:"date" jsonschema_description:"Date in YYYY-MM-DD format (optional)"`
 }
 
-// WeatherResponse represents weather information
+// WeatherResponse 表示天气信息
 type WeatherResponse struct {
 	City        string `json:"city"`
 	Temperature int    `json:"temperature"`
@@ -40,7 +55,7 @@ type WeatherResponse struct {
 	Error       string `json:"error,omitempty"`
 }
 
-// FlightRequest represents a flight search request
+// FlightRequest 表示航班搜索请求
 type FlightRequest struct {
 	From       string `json:"from" jsonschema_description:"Departure city"`
 	To         string `json:"to" jsonschema_description:"Destination city"`
@@ -48,12 +63,13 @@ type FlightRequest struct {
 	Passengers int    `json:"passengers" jsonschema_description:"Number of passengers"`
 }
 
-// FlightResponse represents flight search results
+// FlightResponse 表示航班搜索结果
 type FlightResponse struct {
 	Flights []Flight `json:"flights"`
 	Error   string   `json:"error,omitempty"`
 }
 
+// Flight 单条航班信息
 type Flight struct {
 	Airline   string `json:"airline"`
 	FlightNo  string `json:"flight_no"`
@@ -63,7 +79,7 @@ type Flight struct {
 	Duration  string `json:"duration"`
 }
 
-// HotelRequest represents a hotel search request
+// HotelRequest 表示酒店搜索请求
 type HotelRequest struct {
 	City     string `json:"city" jsonschema_description:"City to search hotels in"`
 	CheckIn  string `json:"check_in" jsonschema_description:"Check-in date in YYYY-MM-DD format"`
@@ -71,12 +87,13 @@ type HotelRequest struct {
 	Guests   int    `json:"guests" jsonschema_description:"Number of guests"`
 }
 
-// HotelResponse represents hotel search results
+// HotelResponse 表示酒店搜索结果
 type HotelResponse struct {
 	Hotels []Hotel `json:"hotels"`
 	Error  string  `json:"error,omitempty"`
 }
 
+// Hotel 单家酒店信息
 type Hotel struct {
 	Name      string   `json:"name"`
 	Rating    float64  `json:"rating"`
@@ -85,18 +102,19 @@ type Hotel struct {
 	Amenities []string `json:"amenities"`
 }
 
-// AttractionRequest represents a tourist attraction search request
+// AttractionRequest 表示景点搜索请求
 type AttractionRequest struct {
 	City     string `json:"city" jsonschema_description:"City to search attractions in"`
 	Category string `json:"category" jsonschema_description:"Category of attractions (museum, park, landmark, historic site, etc.)"`
 }
 
-// AttractionResponse represents attraction search results
+// AttractionResponse 表示景点搜索结果
 type AttractionResponse struct {
 	Attractions []Attraction `json:"attractions"`
 	Error       string       `json:"error,omitempty"`
 }
 
+// Attraction 单个景点信息
 type Attraction struct {
 	Name        string  `json:"name"`
 	Description string  `json:"description"`
@@ -106,7 +124,8 @@ type Attraction struct {
 	Category    string  `json:"category"`
 }
 
-// NewWeatherTool Mock weather tool implementation
+// NewWeatherTool Mock 天气查询工具：城市必填；预置城市返回固定数据，
+// 其他城市用一致哈希生成确定性的温度（5~35°C）与天气。
 func NewWeatherTool(ctx context.Context) (tool.BaseTool, error) {
 	return utils.InferTool("get_weather", "Get weather information for a specific city and date",
 		func(ctx context.Context, req *WeatherRequest) (*WeatherResponse, error) {
@@ -114,7 +133,7 @@ func NewWeatherTool(ctx context.Context) (tool.BaseTool, error) {
 				return &WeatherResponse{Error: "City is required"}, nil
 			}
 
-			// Mock weather data
+			// 预置部分的城市天气数据
 			weathers := map[string]WeatherResponse{
 				"Beijing":  {City: "Beijing", Temperature: 15, Condition: "Sunny", Date: req.Date},
 				"Shanghai": {City: "Shanghai", Temperature: 20, Condition: "Cloudy", Date: req.Date},
@@ -127,7 +146,7 @@ func NewWeatherTool(ctx context.Context) (tool.BaseTool, error) {
 				return &weather, nil
 			}
 
-			// Generate consistent weather for unknown cities based on city and date
+			// 未知城市：基于城市和日期生成一致的天气
 			conditions := []string{"Sunny", "Cloudy", "Rainy", "Overcast"}
 			hashInput := req.City + req.Date
 			return &WeatherResponse{
@@ -139,7 +158,8 @@ func NewWeatherTool(ctx context.Context) (tool.BaseTool, error) {
 		})
 }
 
-// NewFlightSearchTool Mock flight search tool implementation
+// NewFlightSearchTool Mock 航班搜索工具：出发/目的地必填；
+// 用一致哈希生成 3 条确定性的航班（含起降时刻、时长、价格）。
 func NewFlightSearchTool(ctx context.Context) (tool.BaseTool, error) {
 	return utils.InferTool("search_flights", "Search for flights between cities",
 		func(ctx context.Context, req *FlightRequest) (*FlightResponse, error) {
@@ -147,7 +167,7 @@ func NewFlightSearchTool(ctx context.Context) (tool.BaseTool, error) {
 				return &FlightResponse{Error: "From and To cities are required"}, nil
 			}
 
-			// Mock flight data
+			// 航空公司候选
 			airlines := []string{"Air China", "China Eastern", "China Southern", "United Airlines", "Delta"}
 
 			flights := make([]Flight, 3)
@@ -156,17 +176,17 @@ func NewFlightSearchTool(ctx context.Context) (tool.BaseTool, error) {
 				flightHash := fmt.Sprintf("%s%d", hashInput, i)
 				airlineIdx := consistentHashing(flightHash+"airline", 0, len(airlines)-1)
 
-				// Generate departure and arrival times
+				// 生成起降时刻
 				depHour := consistentHashing(flightHash+"dephour", 0, 23)
 				depMin := consistentHashing(flightHash+"depmin", 0, 59)
 				arrHour := consistentHashing(flightHash+"arrhour", 0, 23)
 				arrMin := consistentHashing(flightHash+"arrmin", 0, 59)
 
-				// Calculate duration based on departure and arrival times
+				// 根据起降时刻计算飞行时长
 				depTotalMin := depHour*60 + depMin
 				arrTotalMin := arrHour*60 + arrMin
 
-				// Handle case where arrival is next day (if arrival < departure)
+				// 到达时间早于出发时间时视为次日到达
 				if arrTotalMin <= depTotalMin {
 					arrTotalMin += 24 * 60 // Add 24 hours
 				}
@@ -189,7 +209,8 @@ func NewFlightSearchTool(ctx context.Context) (tool.BaseTool, error) {
 		})
 }
 
-// NewHotelSearchTool Mock hotel search tool implementation
+// NewHotelSearchTool Mock 酒店搜索工具：城市必填；
+// 用一致哈希生成 4 家确定性酒店（评分 2.0~5.0、价格 $50~350/晚）。
 func NewHotelSearchTool(ctx context.Context) (tool.BaseTool, error) {
 	return utils.InferTool("search_hotels", "Search for hotels in a city",
 		func(ctx context.Context, req *HotelRequest) (*HotelResponse, error) {
@@ -197,7 +218,7 @@ func NewHotelSearchTool(ctx context.Context) (tool.BaseTool, error) {
 				return &HotelResponse{Error: "City is required"}, nil
 			}
 
-			// Mock hotel data
+			// 酒店名称与设施候选
 			hotelNames := []string{"Grand Hotel", "City Center Inn", "Luxury Resort", "Budget Lodge", "Business Hotel"}
 			amenities := [][]string{
 				{"WiFi", "Pool", "Gym", "Spa"},
@@ -224,7 +245,8 @@ func NewHotelSearchTool(ctx context.Context) (tool.BaseTool, error) {
 		})
 }
 
-// NewAttractionSearchTool Mock attraction search tool implementation
+// NewAttractionSearchTool Mock 景点搜索工具：城市必填；
+// 预置北京/巴黎/东京的景点（可分类过滤）；未知城市生成 3 个确定性景点。
 func NewAttractionSearchTool(ctx context.Context) (tool.BaseTool, error) {
 	return utils.InferTool("search_attractions", "Search for tourist attractions in a city",
 		func(ctx context.Context, req *AttractionRequest) (*AttractionResponse, error) {
@@ -232,7 +254,7 @@ func NewAttractionSearchTool(ctx context.Context) (tool.BaseTool, error) {
 				return &AttractionResponse{Error: "City is required"}, nil
 			}
 
-			// Mock attraction data based on city
+			// 预置城市的景点数据
 			attractionsByCity := map[string][]Attraction{
 				"Beijing": {
 					{Name: "Forbidden City", Description: "Ancient imperial palace", Rating: 4.8, OpenHours: "8:30-17:00", TicketPrice: 60, Category: "historic site"},
@@ -252,7 +274,7 @@ func NewAttractionSearchTool(ctx context.Context) (tool.BaseTool, error) {
 			}
 
 			if attractions, exists := attractionsByCity[req.City]; exists {
-				// Filter by category if specified
+				// 指定分类时按分类过滤
 				if req.Category != "" {
 					var filtered []Attraction
 					for _, attraction := range attractions {
@@ -265,7 +287,7 @@ func NewAttractionSearchTool(ctx context.Context) (tool.BaseTool, error) {
 				return &AttractionResponse{Attractions: attractions}, nil
 			}
 
-			// Generate random attractions for unknown cities
+			// 未知城市：用一致哈希生成 3 个景点
 			attractionNames := []string{"Central Museum", "City Park", "Historic Square", "Art Gallery", "Cultural Center"}
 			categories := []string{"museum", "park", "landmark", "historic site", "cultural"}
 
@@ -287,7 +309,7 @@ func NewAttractionSearchTool(ctx context.Context) (tool.BaseTool, error) {
 		})
 }
 
-// GetAllTravelTools returns all travel-related tools
+// GetAllTravelTools 返回所有旅行相关工具（天气、航班、酒店、景点、澄清）。
 func GetAllTravelTools(ctx context.Context) ([]tool.BaseTool, error) {
 	weatherTool, err := NewWeatherTool(ctx)
 	if err != nil {
@@ -314,7 +336,8 @@ func GetAllTravelTools(ctx context.Context) ([]tool.BaseTool, error) {
 	return []tool.BaseTool{weatherTool, flightTool, hotelTool, attractionTool, askForClarificationTool}, nil
 }
 
-// consistentHashing implements consistent hashing using Go standard library hash/fnv
+// consistentHashing 用 Go 标准库 FNV-1a 哈希实现一致性哈希，
+// 将字符串映射到区间 [min, max] 的整数。
 func consistentHashing(s string, min, max int) int {
 	// Use FNV-1a hash algorithm from Go standard library
 	h := fnv.New32a()

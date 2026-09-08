@@ -14,6 +14,13 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件为"深度代理"数据分析示例提供两个工具：
+// - search：按分类返回预置的市场/科技/财经资讯检索结果，其他分类用一致哈希生成确定性结果；
+// - analyze：按分析类型（trend/comparison/summary/statistical）返回预置的分析发现与结论。
+//
+// 依赖关系：
+// - github.com/cloudwego/eino/components/tool: 工具接口与推断
 package main
 
 import (
@@ -26,36 +33,51 @@ import (
 	"github.com/cloudwego/eino/components/tool/utils"
 )
 
+// SearchRequest search 工具入参。
 type SearchRequest struct {
 	Query    string `json:"query" jsonschema_description:"The search query to find information"`
 	Category string `json:"category" jsonschema_description:"Category of information (market, technology, finance, general)"`
 }
 
+// SearchResponse search 工具出参。
 type SearchResponse struct {
 	Query   string         `json:"query"`
 	Results []SearchResult `json:"results"`
 }
 
+// SearchResult 单条检索结果。
 type SearchResult struct {
 	Title   string `json:"title"`
 	Summary string `json:"summary"`
 	Source  string `json:"source"`
 }
 
+// AnalyzeRequest analyze 工具入参。
 type AnalyzeRequest struct {
 	Data         string `json:"data" jsonschema_description:"The data to analyze"`
 	AnalysisType string `json:"analysis_type" jsonschema_description:"Type of analysis (trend, comparison, summary, statistical)"`
 }
 
+// AnalyzeResponse analyze 工具出参。
 type AnalyzeResponse struct {
 	AnalysisType string   `json:"analysis_type"`
 	Findings     []string `json:"findings"`
 	Conclusion   string   `json:"conclusion"`
 }
 
+// NewSearchTool 创建 search 工具：按分类返回预置资讯；未命中分类时
+// 用一致哈希生成确定性的通用结果。
+//
+// 参数：
+//   - ctx: 上下文
+//
+// 返回值：
+//   - tool.BaseTool: 检索工具
+//   - error: 创建失败的错误
 func NewSearchTool(ctx context.Context) (tool.BaseTool, error) {
 	return utils.InferTool("search", "Search for information on various topics",
 		func(ctx context.Context, req *SearchRequest) (*SearchResponse, error) {
+			// 预置分类的资讯数据
 			marketData := map[string][]SearchResult{
 				"market": {
 					{Title: "Q3 2025 Market Overview", Summary: "Global markets showed mixed performance with tech sector leading gains", Source: "MarketWatch"},
@@ -74,11 +96,13 @@ func NewSearchTool(ctx context.Context) (tool.BaseTool, error) {
 				},
 			}
 
+			// 归一化分类
 			category := strings.ToLower(req.Category)
 			if category == "" {
 				category = "general"
 			}
 
+			// 命中预置分类则直接返回
 			if results, ok := marketData[category]; ok {
 				return &SearchResponse{
 					Query:   req.Query,
@@ -86,6 +110,7 @@ func NewSearchTool(ctx context.Context) (tool.BaseTool, error) {
 				}, nil
 			}
 
+			// 其他分类：用一致哈希生成确定性的通用检索结果
 			hashInput := req.Query + req.Category
 			return &SearchResponse{
 				Query: req.Query,
@@ -105,9 +130,19 @@ func NewSearchTool(ctx context.Context) (tool.BaseTool, error) {
 		})
 }
 
+// NewAnalyzeTool 创建 analyze 工具：按分析类型返回预置的发现与结论；
+// 未知类型返回通用的分析结果。
+//
+// 参数：
+//   - ctx: 上下文
+//
+// 返回值：
+//   - tool.BaseTool: 分析工具
+//   - error: 创建失败的错误
 func NewAnalyzeTool(ctx context.Context) (tool.BaseTool, error) {
 	return utils.InferTool("analyze", "Analyze data and generate insights",
 		func(ctx context.Context, req *AnalyzeRequest) (*AnalyzeResponse, error) {
+			// 预置各分析类型的结果
 			analysisResults := map[string]struct {
 				findings   []string
 				conclusion string
@@ -147,11 +182,13 @@ func NewAnalyzeTool(ctx context.Context) (tool.BaseTool, error) {
 				},
 			}
 
+			// 归一化分析类型
 			analysisType := strings.ToLower(req.AnalysisType)
 			if analysisType == "" {
 				analysisType = "summary"
 			}
 
+			// 命中预置类型则直接返回
 			if result, ok := analysisResults[analysisType]; ok {
 				return &AnalyzeResponse{
 					AnalysisType: req.AnalysisType,
@@ -160,6 +197,7 @@ func NewAnalyzeTool(ctx context.Context) (tool.BaseTool, error) {
 				}, nil
 			}
 
+			// 未知类型：返回通用分析结果
 			return &AnalyzeResponse{
 				AnalysisType: req.AnalysisType,
 				Findings: []string{
@@ -172,6 +210,8 @@ func NewAnalyzeTool(ctx context.Context) (tool.BaseTool, error) {
 		})
 }
 
+// consistentHashing 对字符串取 FNV-1a 哈希，映射到区间 [min, max] 的整数，
+// 保证相同输入始终得到相同输出（确定性"随机"）。
 func consistentHashing(s string, min, max int) int {
 	h := fnv.New32a()
 	h.Write([]byte(s))

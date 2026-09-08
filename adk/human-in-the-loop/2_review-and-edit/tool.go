@@ -14,6 +14,13 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件创建"审查并编辑"示例的基础工具 BookTicket，
+// 工具输入为 bookInput（地点、乘客姓名、乘客电话号码），返回固定 "success"。
+//
+// 依赖关系：
+// - github.com/cloudwego/eino/components/tool: 工具接口
+// - github.com/cloudwego/eino/components/tool/utils: 工具推断辅助
 package main
 
 import (
@@ -24,12 +31,17 @@ import (
 	"github.com/cloudwego/eino/components/tool/utils"
 )
 
+// bookInput 定义 BookTicket 工具的输入参数结构。
 type bookInput struct {
-	Location             string `json:"location"`
-	PassengerName        string `json:"passenger_name"`
-	PassengerPhoneNumber string `json:"passenger_phone_number"`
+	Location             string `json:"location"`               // 目的地
+	PassengerName        string `json:"passenger_name"`         // 乘客姓名
+	PassengerPhoneNumber string `json:"passenger_phone_number"` // 乘客电话号码
 }
 
+// NewBookTicketTool 创建并返回 BookTicket 工具。
+//
+// 返回值：
+//   - tool.InvokableTool: 可调用的预订工具（调用返回 "success"）
 func NewBookTicketTool() tool.InvokableTool {
 	t, err := utils.InferTool(
 		"BookTicket",

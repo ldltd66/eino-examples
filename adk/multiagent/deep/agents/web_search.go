@@ -14,6 +14,14 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件实现"网络搜索代理"（WebSearchAgent）：
+// 挂载 DuckDuckGo 文本搜索工具，用于在 deep 代理执行计划时提供网络检索能力。
+//
+// 依赖关系：
+// - github.com/cloudwego/eino-ext/components/tool/duckduckgo/v2: DuckDuckGo 搜索工具
+// - github.com/cloudwego/eino/adk、compose: ADK 与工具节点配置
+// - github.com/cloudwego/eino-examples/adk/multiagent/deep/utils: ChatModel 工厂
 package agents
 
 import (
@@ -27,12 +35,15 @@ import (
 	"github.com/cloudwego/eino-examples/adk/multiagent/deep/utils"
 )
 
+// NewWebSearchAgent 创建网络搜索代理：使用默认 ChatModel，
+// 挂载 DuckDuckGo 搜索工具，最多 10 轮。
 func NewWebSearchAgent(ctx context.Context) (adk.Agent, error) {
 	cm, err := utils.NewChatModel(ctx)
 	if err != nil {
 		return nil, err
 	}
 
+	// 构造 DuckDuckGo 搜索工具
 	searchTool, err := duckduckgo.NewTextSearchTool(ctx, &duckduckgo.Config{})
 	if err != nil {
 		return nil, err

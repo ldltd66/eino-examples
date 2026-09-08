@@ -31,8 +31,15 @@ import (
 	"github.com/cloudwego/eino-examples/flow/agent/deer-go/biz/model"
 )
 
+// search 是背景调查节点：在所有已配置的 MCP 服务器中查找名称以 "search" 结尾的工具，
+// 用最近一条用户消息作为 query 直接调用该工具，并将结果写入
+// state.BackgroundInvestigationResults 供后续 Planner 参考。
+// 参数:
+//   - name: 节点名（此处未用）
+//   - opts: 附加参数（本例未用）
 func search(ctx context.Context, name string, opts ...any) (output string, err error) {
 	var searchTool tool.InvokableTool
+	// 在全部 MCP 客户端暴露的工具中选取第一个 search 类工具
 	for _, cli := range infra.MCPServer {
 		if searchTool != nil {
 			break
@@ -71,6 +78,7 @@ func search(ctx context.Context, name string, opts ...any) (output string, err e
 	return output, err
 }
 
+// bIRouter 背景调查结束后流转：走向 Planner（由规划器结合调查结果制定计划）。
 func bIRouter(ctx context.Context, input string, opts ...any) (output string, err error) {
 	err = compose.ProcessState[*model.State](ctx, func(_ context.Context, state *model.State) error {
 		defer func() {
@@ -82,6 +90,7 @@ func bIRouter(ctx context.Context, input string, opts ...any) (output string, er
 	return output, nil
 }
 
+// NewBAgent 构建"背景调查"子图（Background Investigator）：START -> search -> router -> END。
 func NewBAgent[I, O any](ctx context.Context) *compose.Graph[I, O] {
 	cag := compose.NewGraph[I, O]()
 

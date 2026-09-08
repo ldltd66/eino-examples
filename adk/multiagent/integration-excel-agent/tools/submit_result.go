@@ -14,6 +14,12 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件实现 submit_result 工具：当所有步骤执行完成且无明显问题时，
+// 调用该工具结束任务并向用户汇报最终执行结果。
+// 工具会读取会话中的计划与已执行步骤，汇总为执行报告（FullPlan 列表），
+// 将最终报告写入工作目录下的 final_report.json，并更新 plan.md，
+// 最后返回 END 信号以终止工作流。
 package tools
 
 import (
@@ -34,6 +40,7 @@ import (
 )
 
 var (
+	// submitResultToolInfo 描述 submit_result 工具的用途与参数（是否成功、结果、交付文件）。
 	submitResultToolInfo = &schema.ToolInfo{
 		Name: "submit_result",
 		Desc: "When all steps are completed without obvious problems, call this tool to end the task and report the final execution results to the user.",
@@ -68,32 +75,40 @@ If there are many documents that meet the original needs of users, the report in
 		}),
 	}
 
+	// SubmitResultReturnDirectly 声明 submit_result 工具返回的 AgentName
+	// 被直接用作下游节点跳转目标（即终止工作流）。
 	SubmitResultReturnDirectly = map[string]bool{
 		"SubmitResult": true,
 	}
 )
 
+// NewToolSubmitResult 创建 submit_result 工具实例。
 func NewToolSubmitResult(op commandline.Operator) tool.InvokableTool {
 	return &submitResultTool{op: op}
 }
 
+// submitResultTool submit_result 工具的底层实现。
 type submitResultTool struct {
 	op commandline.Operator
 }
 
+// Info 返回 submit_result 工具的描述信息。
 func (t *submitResultTool) Info(ctx context.Context) (*schema.ToolInfo, error) {
 	return submitResultToolInfo, nil
 }
 
+// InvokableRun 汇总执行结果、写入报告文件，并返回 END 以结束工作流。
 func (t *submitResultTool) InvokableRun(ctx context.Context, argumentsInJSON string, opts ...tool.Option) (string, error) {
 	args := &generic.SubmitResult{}
 	if err := sonic.Unmarshal([]byte(argumentsInJSON), args); err != nil {
 		return "", err
 	}
 
+	// 从会话中读取计划与已执行步骤
 	plan, _ := utils.GetSessionValue[*generic.Plan](ctx, planexecute.PlanSessionKey)
 	steps, _ := utils.GetSessionValue[[]planexecute.ExecutedStep](ctx, planexecute.ExecutedStepsSessionKey)
 
+	// 汇总所有已执行步骤为完成状态
 	var fullPlan []*generic.FullPlan
 	for i, step := range steps {
 		fullPlan = append(fullPlan, &generic.FullPlan{
@@ -107,6 +122,7 @@ func (t *submitResultTool) InvokableRun(ctx context.Context, argumentsInJSON str
 		})
 	}
 
+	// 未被执行的步骤标记为跳过（Skipped）
 	for i := len(steps); i < len(plan.Steps); i++ {
 		step := plan.Steps[i]
 		fullPlan = append(fullPlan, &generic.FullPlan{

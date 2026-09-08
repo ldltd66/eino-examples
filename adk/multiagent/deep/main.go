@@ -14,6 +14,21 @@
  * limitations under the License.
  */
 
+// 文件功能说明：
+// 本文件是"深度代理（deep agent）"示例的程序入口，用于处理 Excel/CSV 等文件任务：
+// 1. 将指定查询（默认提取 questions.csv 第一列）转换为 deep 代理可处理的输入；
+// 2. 用 UUID 创建唯一任务 ID，初始化代码代理（CodeAgent）与网络搜索代理（WebSearchAgent）
+//    并用 deep.New 组装为 deep 代理（最多 100 轮）；
+// 3. 将输入文件目录复制到 playground/<taskID> 工作目录，生成文件预览，
+//    并把工作目录、预览信息等写入 context 参数；
+// 4. 运行查询并消费事件（支持流式输出），最后用 endSpanFn 记录最后输出消息；
+// 5. 本文件还定义了 LocalOperator，为 deep 代理提供本地文件/命令行操作能力。
+//
+// 依赖关系：
+// - github.com/cloudwego/eino/adk、adk/prebuilt/deep: ADK 与深度代理实现
+// - github.com/cloudwego/eino/components/tool、compose、schema: 工具、工具节点与消息格式
+// - github.com/cloudwego/eino-examples/adk/multiagent/deep/{agents,generic,params,tools,utils}:
+//   子代理、计划/提交结构、参数管理、文件工具与通用函数
 package main
 
 import (
@@ -40,34 +55,33 @@ import (
 )
 
 func main() {
-	// Set your own query here. e.g.
+	// 替换为你自己的查询，例如：
 	// query := schema.UserMessage("统计附件文件中推荐的小说名称及推荐次数，并将结果写到文件中。凡是带有《》内容都是小说名称，形成表格，表头为小说名称和推荐次数，同名小说只列一行，推荐次数相加")
-	// query := schema.UserMessage("Count the recommended novel names and recommended times in the attachment file, and write the results into the file. The content with "" is the name of the novel, forming a table. The header is the name of the novel and the number of recommendations. The novels with the same name are listed in one row, and the number of recommendations is added")
-
-	// query := schema.UserMessage("读取 模拟出题.csv 中的表格内容，规范格式将题目、答案、解析、选项放在同一行，简答题只把答案写入解析即可")
-	// query := schema.UserMessage("Read the table content in the 模拟出题.csv, put the question, answer, resolution and options in the same line in a standardized format, and simply write the answer into the resolution")
 
 	query := schema.UserMessage("请帮我将 questions.csv 表格中的第一列提取到一个新的 csv 中")
-	// query := schema.UserMessage("Please help me extract the first column in question.csv table into a new csv")
 
 	ctx := context.Background()
 
+	// 若配置了 COZE 循环上传则开启 trace
 	traceCloseFn, startSpanFn := trace.AppendCozeLoopCallbackIfConfigured(ctx)
 	defer traceCloseFn(ctx)
 
+	// 创建 deep 代理
 	agent, err := newExcelAgent(ctx)
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	// uuid as task id
+	// 用 UUID 作为本次任务 ID
 	id := uuid.New().String()
 
+	// 初始化代理运行器（开启流式）
 	runner := adk.NewRunner(ctx, adk.RunnerConfig{
 		Agent:           agent,
 		EnableStreaming: true,
 	})
 
+	// 确定输入文件目录与工作目录
 	wd, err := os.Getwd()
 	if err != nil {
 		log.Fatal(err)
@@ -86,19 +100,23 @@ func main() {
 		workdir = filepath.Join(wd, "adk/multiagent/deep/playground", id)
 	}
 
+	// 为本次任务创建独立工作目录
 	if err = os.Mkdir(workdir, 0o755); err != nil {
 		log.Fatal(err)
 	}
 
+	// 将输入文件目录内容复制到工作目录
 	if err = os.CopyFS(workdir, os.DirFS(inputFileDir)); err != nil {
 		log.Fatal(err)
 	}
 
+	// 生成工作目录中文件的预览信息（供代码代理读取）
 	previews, err := generic.PreviewPath(workdir)
 	if err != nil {
 		log.Fatal(err)
 	}
 
+	// 把工作目录、任务 ID、文件预览等写入 context 参数
 	ctx = params.InitContextParams(ctx)
 	params.AppendContextParams(ctx, map[string]interface{}{
 		params.FilePathSessionKey:            inputFileDir,
@@ -109,6 +127,7 @@ func main() {
 
 	ctx, endSpanFn := startSpanFn(ctx, "plan-execute-replan", query)
 
+	// 运行查询
 	iter := runner.Run(ctx, []*schema.Message{query})
 
 	var (
@@ -116,6 +135,7 @@ func main() {
 		lastMessageStream *schema.StreamReader[adk.Message]
 	)
 
+	// 消费全部事件：记录最后一条输出消息（支持流式与非流式）
 	for {
 		event, ok := iter.Next()
 		if !ok {
@@ -126,6 +146,7 @@ func main() {
 				lastMessageStream.Close()
 			}
 			if event.Output.MessageOutput.IsStreaming {
+				// 复制流并保留一份用于后续拼接
 				cpStream := event.Output.MessageOutput.MessageStream.Copy(2)
 				event.Output.MessageOutput.MessageStream = cpStream[0]
 				lastMessage = nil
@@ -138,6 +159,7 @@ func main() {
 		prints.Event(event)
 	}
 
+	// 用最后一条输出消息结束 trace span
 	if lastMessage != nil {
 		endSpanFn(ctx, lastMessage)
 	} else if lastMessageStream != nil {
@@ -147,9 +169,15 @@ func main() {
 		endSpanFn(ctx, "finished without output message")
 	}
 
+	// 等待所有 span 上传完成
 	time.Sleep(time.Second * 30)
 }
 
+// newExcelAgent 构造 deep 代理：
+// - 本地操作器 LocalOperator（提供文件读写与命令行执行能力）
+// - ChatModel（最大 token 4096，temperature=0）
+// - 两个子代理：CodeAgent（代码生成/执行）和 WebSearchAgent（网络搜索）
+// - 入口级工具：read_file 和 tree（供代理在规划前预览文件）
 func newExcelAgent(ctx context.Context) (adk.Agent, error) {
 	operator := &LocalOperator{}
 
@@ -162,6 +190,7 @@ func newExcelAgent(ctx context.Context) (adk.Agent, error) {
 		return nil, err
 	}
 
+	// 创建子代理
 	ca, err := agents.NewCodeAgent(ctx, operator)
 	if err != nil {
 		return nil, err
@@ -171,6 +200,7 @@ func newExcelAgent(ctx context.Context) (adk.Agent, error) {
 		return nil, err
 	}
 
+	// 组装 deep 代理（最多 100 轮）
 	deepAgent, err := deep.New(ctx, &deep.Config{
 		Name:        "ExcelAgent",
 		Description: "an agent for excel task",

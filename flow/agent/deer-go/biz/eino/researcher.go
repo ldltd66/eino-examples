@@ -36,6 +36,14 @@ import (
 	"github.com/cloudwego/eino-examples/flow/agent/deer-go/biz/model"
 )
 
+// loadResearcherMsg 加载研究员提示词并构造输入消息。
+// 自动从当前计划中挑选第一个尚未执行（ExecutionRes 为 nil）的步骤作为本次调研任务，
+// 将步骤标题/描述与 locale 拼装成 UserMessage，并附带"引用格式"的 SystemMessage。
+// 参数:
+//   - name: 提示词模板名
+//   - opts: 附加参数（本例未用）
+//
+// 返回值: 格式化后的消息列表、错误
 func loadResearcherMsg(ctx context.Context, name string, opts ...any) (output []*schema.Message, err error) {
 	err = compose.ProcessState[*model.State](ctx, func(_ context.Context, state *model.State) error {
 		sysPrompt, err := infra.GetPromptTemplate(ctx, name)
@@ -79,6 +87,10 @@ func loadResearcherMsg(ctx context.Context, name string, opts ...any) (output []
 	return output, err
 }
 
+// routerResearcher 记录研究结果并流转：将当前（第一个未执行的）步骤的 ExecutionRes
+// 填充为模型输出内容，然后转入 consts.ResearchTeam（研究团队，由它决定去向）。
+// 参数:
+//   - input: 研究员模型的最终输出消息
 func routerResearcher(ctx context.Context, input *schema.Message, opts ...any) (output string, err error) {
 	// ilog.EventInfo(ctx, "routerResearcher", "input", input)
 	last := input
@@ -100,6 +112,12 @@ func routerResearcher(ctx context.Context, input *schema.Message, opts ...any) (
 	return output, nil
 }
 
+// modifyInputfunc 是 react.ReactAgent 的 MessageModifier：对消息列表做输入裁剪，
+// 单条消息超过 50000 字符时截取末尾部分，避免超长上下文导致模型错误。
+// 参数:
+//   - input: 待处理的（历史/本轮）消息列表
+//
+// 返回值: 裁剪后的消息列表
 func modifyInputfunc(ctx context.Context, input []*schema.Message) []*schema.Message {
 	sum := 0
 	maxLimit := 50000
@@ -119,6 +137,9 @@ func modifyInputfunc(ctx context.Context, input []*schema.Message) []*schema.Mes
 	return input
 }
 
+// toolCallChecker 是 react.ReactAgent 的 StreamToolCallChecker：流式浏览模型输出，
+// 一旦发现某条消息带工具调用即返回 true（React 据此认为本轮应以工具调用方式继续）。
+// 读到 EOF 或无工具调用则返回 false。注意需要 defer sr.Close() 释放流。
 func toolCallChecker(_ context.Context, sr *schema.StreamReader[*schema.Message]) (bool, error) {
 	defer sr.Close()
 
@@ -137,9 +158,15 @@ func toolCallChecker(_ context.Context, sr *schema.StreamReader[*schema.Message]
 	}
 }
 
+// NewResearcher 构建"研究员"子图（Researcher Agent，基于 React 模式）：
+// START -> load（选中一个待执行步骤）-> agent（react.ReactAgent，可多轮调用 MCP 工具调研）
+// -> router（记录结果）-> END。
+// 其 agent 节点将全部已配置的 MCP 服务器工具绑定给模型，最大迭代 40 步；
+// 并启用超长输入裁剪与工具调用自检回调。
 func NewResearcher[I, O any](ctx context.Context) *compose.Graph[I, O] {
 	cag := compose.NewGraph[I, O]()
 
+	// 收集全部 MCP 服务器暴露的工具作为研究工具
 	researchTools := []tool.BaseTool{}
 	for _, cli := range infra.MCPServer {
 		ts, err := mcp.GetTools(ctx, &mcp.Config{Cli: cli})
@@ -150,6 +177,7 @@ func NewResearcher[I, O any](ctx context.Context) *compose.Graph[I, O] {
 	}
 	ilog.EventDebug(ctx, "researcher_end", "research_tools", len(researchTools))
 
+	// 封装为 React Agent（调用-思考循环）
 	agent, err := react.NewAgent(ctx, &react.AgentConfig{
 		MaxStep:               40,
 		ToolCallingModel:      infra.ChatModel,
